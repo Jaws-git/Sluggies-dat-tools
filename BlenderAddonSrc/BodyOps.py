@@ -47,6 +47,7 @@ from .SubmeshOps import (
     _ensure_armature_modifier,
     _parent_keeping_world,
     _rename_uv_map,
+    _repoint_stale_uv_nodes,
     _select_new_object,
 )
 
@@ -164,7 +165,9 @@ def _apply_body_surface_plans(mesh, plans):
 
 def _use_body_uv_name(obj):
     """Name *obj*'s render UV map like the body's channel 0 (a UV map already
-    called that is renamed out of the way). Returns notes."""
+    called that is renamed out of the way); its materials' UV nodes follow,
+    and any that named a UV map the mesh lacks take the render one. Returns
+    notes."""
     mesh = obj.data
     uv_layer = mesh.uv_layers.active_render or mesh.uv_layers.active
     if uv_layer is None:
@@ -174,6 +177,10 @@ def _use_body_uv_name(obj):
         if other is not None:
             _rename_uv_map(obj, f'{_BODY_UV_NAME}_old', other)
         _rename_uv_map(obj, _BODY_UV_NAME, uv_layer)
+    stale = _repoint_stale_uv_nodes(obj)
+    if stale:
+        return [f"{stale} material UV node{'s' if stale != 1 else ''} named a missing UV map "
+                f"and now use{'' if stale != 1 else 's'} '{_BODY_UV_NAME}'"]
     return []
 
 

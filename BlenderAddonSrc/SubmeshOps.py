@@ -766,20 +766,70 @@ def _update_make_submesh_bone_preview(self, context):
     _preview_active_bone(_make_submesh_armature(self), self.host_bone)
 
 
+# Shader nodes whose `uv_map` names a UV map of the mesh.
+_UV_MAP_NODE_TYPES = ('UVMAP', 'NORMAL_MAP', 'TANGENT')
+
+
+def _material_uv_nodes(obj, attributes=False):
+    """The shader nodes of *obj*'s materials that name a UV map: UV Map,
+    Normal Map and Tangent nodes (and, with *attributes*, geometry Attribute
+    nodes), also inside node groups. A group also used outside these
+    materials is skipped, so another mesh's references stay as they are."""
+    mats = {slot.material for slot in obj.material_slots if slot.material is not None}
+    mats.update(mat for mat in obj.data.materials if mat is not None)
+    trees = [mat.node_tree for mat in mats if getattr(mat, 'node_tree', None) is not None]
+    seen, groups, refs = set(trees), [], {}
+    stack = list(trees)
+    while stack:
+        for node in stack.pop().nodes:
+            group = getattr(node, 'node_tree', None) if node.type == 'GROUP' else None
+            if group is None:
+                continue
+            refs[group] = refs.get(group, 0) + 1
+            if group not in seen:
+                seen.add(group)
+                groups.append(group)
+                stack.append(group)
+    trees += [group for group in groups if group.users <= refs[group]]
+    for tree in trees:
+        for node in tree.nodes:
+            if node.type in _UV_MAP_NODE_TYPES or (
+                    attributes and node.type == 'ATTRIBUTE' and node.attribute_type == 'GEOMETRY'):
+                yield node
+
+
 def _rename_uv_map(obj, new_name, layer=None):
     """Rename *obj*'s UV map *layer* (default: its first), and point its
-    materials' UV Map and Normal Map nodes that named the old one at the new
+    materials' nodes that named the old one (_material_uv_nodes) at the new
     name."""
     layer = layer if layer is not None else obj.data.uv_layers[0]
     old_name = layer.name
     if old_name == new_name:
         return
     layer.name = new_name
-    for mat in obj.data.materials:
-        tree = getattr(mat, 'node_tree', None) if mat is not None else None
-        for node in tree.nodes if tree is not None else ():
-            if node.type in ('UVMAP', 'NORMAL_MAP') and node.uv_map == old_name:
-                node.uv_map = new_name
+    for node in _material_uv_nodes(obj, attributes=True):
+        if node.type == 'ATTRIBUTE':
+            if node.attribute_name == old_name:
+                node.attribute_name = new_name
+        elif node.uv_map == old_name:
+            node.uv_map = new_name
+
+
+def _repoint_stale_uv_nodes(obj):
+    """Point the UV Map, Normal Map and Tangent nodes of *obj*'s materials
+    that name a UV map *obj* lacks at its render UV map. Returns how many
+    nodes were changed."""
+    layers = obj.data.uv_layers
+    render = layers.active_render or layers.active
+    if render is None:
+        return 0
+    names = set(layers.keys())
+    changed = 0
+    for node in _material_uv_nodes(obj):
+        if node.uv_map and node.uv_map not in names:
+            node.uv_map = render.name
+            changed += 1
+    return changed
 
 
 def _is_imported_original(obj):
