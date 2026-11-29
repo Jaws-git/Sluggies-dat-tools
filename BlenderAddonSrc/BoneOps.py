@@ -64,8 +64,8 @@ class SLUGGIES_OT_toggle_bone_track(bpy.types.Operator):
     """Give the active added bone its own animation track, or remove it"""
     bl_idname = "sluggies.toggle_bone_track"
     bl_label = "Toggle Animation Track"
-    bl_description = ("Give the active added bone its own animation track id, so .anm export writes its "
-                      "keyframes (experimental: new track ids are untested in game), or remove it")
+    bl_description = ("Give the active added bone its own animation track, so .anm export writes its "
+                      "keyframes (experimental), or remove it")
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
@@ -110,8 +110,7 @@ class SLUGGIES_OT_add_bone(bpy.types.Operator):
     )  # type: ignore[valid-type]
     animation_track: BoolProperty(
         name="Animation track",
-        description=("Give the bone its own animation track id, so .anm export writes its keyframes "
-                     "(experimental: new track ids are untested in game)"),
+        description="Give the bone its own animation track, so .anm export writes its keyframes (experimental)",
         default=False,
     )  # type: ignore[valid-type]
 

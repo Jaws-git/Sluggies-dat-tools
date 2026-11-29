@@ -13,7 +13,7 @@ for import_path in (TOOLS_DIR, TOOLS_DIR / 'Hammerspace', TOOLS_DIR / 'InplacePa
 
 import HammerspaceMain as main
 import patch_skn_inplace as skn
-from binfmt import skin_bone_ids, skn_direct_entry_problem
+from binfmt import skin_bone_ids, skn_accumulation_entry_problem, skn_direct_entry_problem
 
 
 def _skin(sk1_counts=(3,), sk2_counts=(3,), quantize_info=0x30):
@@ -33,6 +33,11 @@ class SharedRuleTests(unittest.TestCase):
     def test_minimum_is_three_vertices(self):
         self.assertIsNotNone(skn_direct_entry_problem('SK1', 2, 0, 12))
         self.assertIsNone(skn_direct_entry_problem('SK1', 3, 0, 12))
+
+    def test_accumulation_source_must_fit_the_locked_cache_buffer(self):
+        self.assertIsNone(skn_accumulation_entry_problem(1, 12))
+        self.assertIsNone(skn_accumulation_entry_problem(340, 12))      # 4080 bytes
+        self.assertIn('4092 bytes (341 vertices)', skn_accumulation_entry_problem(341, 12))
 
     def test_skin_bone_ids_covers_every_entry_kind(self):
         self.assertEqual(skin_bone_ids(_skin()), {10, 20, 21, 30})

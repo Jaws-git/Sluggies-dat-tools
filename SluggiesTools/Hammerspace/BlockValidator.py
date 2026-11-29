@@ -14,6 +14,7 @@ from collections import Counter
 from binfmt import (
     color_entry_size as _color_stride,
     comp_size as _comp_size,
+    skn_accumulation_entry_problem,
     skn_direct_entry_problem,
     u16 as _u16,
     u32 as _u32,
@@ -1248,6 +1249,9 @@ def _validate_skn(
         src_abs = skn_start + src_ptr
         dst_abs = skn_start + dst_ptr
         wt_abs = skn_start + wt_ptr
+        problem = skn_accumulation_entry_problem(vertex_count, stride)
+        if problem:
+            state.fail(f'SKAcc[{index}]: {problem}')
         if state.in_bounds(src_abs, vertex_count * stride, f'SKAcc[{index}] source array'):
             state.check_array_alignment(src_abs, 'skn_source', f'SKAcc[{index}] source array')
         if state.in_bounds(dst_abs, vertex_count * 2, f'SKAcc[{index}] destination-index array'):

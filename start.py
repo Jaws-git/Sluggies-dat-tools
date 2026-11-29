@@ -669,7 +669,8 @@ def _run_patch_mode(args) -> bool:
     # A failed patch fails the command (the apply chain stops on it); a plain patch still tries every file
     # first, a slot patch skips the rest.
     return patch_dispatch.run_patching(args.patch, unpatch=False, target_id=args.target_id, as_low=args.as_low,
-                                       validate_only=args.validate_only, target_file=args.target_file)
+                                       validate_only=args.validate_only, target_file=args.target_file,
+                                       low_fallback=args.low_fallback)
 
 
 def _run_unpatch_mode(args) -> bool:
@@ -872,6 +873,7 @@ def parse_args():
     parser.add_argument('--target-id', metavar='0xNN', help="patch/unpatch only: write the .sluggie models into this character ID's slot instead of their own route (always Hammerspace)")
     parser.add_argument('--target-file', type=int, choices=range(2, 15), metavar='N', help="with --target-id: the slot file an equipment .sluggie goes to (2 bat, 3 left glove, 4 right glove, 5 extra bat; default: the file it was exported from); with --unpatch --target-id and no files: reset only that equipment file or animation bank (6-14)")
     parser.add_argument('--as-low', action='store_true', help='with --target-id: a high-poly model without L_ partner is the low-poly model too')
+    parser.add_argument('--low-fallback', metavar='SLUGGIE', help="with --patch HIGH --target-id: the slot keeps its current Low model while it fits the new High model (same character, skeleton, textures), else this L_ .sluggie is patched as the Low model (warned)")
     parser.add_argument('--high-as-low', action='store_true', help='with --write-slot-blocks: the LOW block may be a second high-poly model (a .slgmodel character file import)')
     parser.add_argument('--validate-only', action='store_true', help='with --patch: build and check every file, write nothing (with --target-id: the slot blocks; without: a dry run of the plain patch, in place or Hammerspace)')
     parser.add_argument('--fit', choices=('contain', 'cover', 'strict'), help='set-icon only: contain (fit inside, the default), cover (fill and crop) or strict (the image must be 48x51)')
@@ -953,6 +955,10 @@ def parse_args():
         parser.error('--as-low needs --target-id.')
     if args.high_as_low and not args.write_slot_blocks:
         parser.error('--high-as-low needs --write-slot-blocks.')
+    if args.low_fallback and not (args.patch and args.target_id):
+        parser.error('--low-fallback needs --patch and --target-id.')
+    if args.low_fallback and (args.as_low or args.target_file):
+        parser.error('--low-fallback does not combine with --as-low or --target-file.')
     if args.config and args.state:
         parser.error('--config and --state cannot be used together.')
     if args.roster and not (args.config or args.remove or args.state):

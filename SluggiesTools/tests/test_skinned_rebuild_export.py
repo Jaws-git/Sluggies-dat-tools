@@ -182,11 +182,11 @@ class WeightTests(unittest.TestCase):
         self.assertEqual(bare, [2, 3])
         self.assertEqual(by_bone, {2: 2, 0: 1})
         error = sre.unweighted_error('body', [0], weights)
-        self.assertIn("bone_2 can't be used for skinning", error)
+        self.assertIn('model has no bone_2', error)
         self.assertIn('bone_2: 1', error)
         self.assertNotIn('have no weight', error)
         error = sre.unweighted_error('body', [0, 1, 2], weights)
-        self.assertIn("bone_0 and bone_2 can't be used for skinning", error)
+        self.assertIn('model has no bone_0 and bone_2', error)
         self.assertIn('1 vertex(es) have no weight', error)
 
     def test_every_bone_of_the_skeleton_may_be_skinned(self):
@@ -291,7 +291,7 @@ class EntryTests(unittest.TestCase):
         far = cse.bone_local_geometry(
             [(x + 40000.0, y, z) for x, y, z in self.local], self.triangles, cse.IDENTITY4, cse.IDENTITY4, sre.IDENTITY,
         )
-        with self.assertRaisesRegex(ValueError, 'armature origin'):
+        with self.assertRaisesRegex(ValueError, 'out of range'):
             self._entry(geometry=far)
 
     def test_in_range_body_keeps_the_donor_format_without_a_field(self):
@@ -357,8 +357,8 @@ class EntryTests(unittest.TestCase):
         entry = self._entry(loop_colors=colors, infos=infos)
         self.assertEqual(FieldCodec.decode_field(entry['ColorChannelData']), bytes.fromhex('fffff00f'))
         self.assertEqual(len(infos), 1)
-        self.assertIn('3 face corner(s)', infos[0])
-        self.assertIn('opaque white', infos[0])
+        self.assertIn('3 corner(s)', infos[0])
+        self.assertIn('exported white', infos[0])
 
     def test_new_surfaces_and_reasons_are_carried(self):
         slots = [rre.SlotSurface('body_mat', SURFACE), rre.SlotSurface('belt', 'sm0_new0', new_surface=True, owner='sm0')]

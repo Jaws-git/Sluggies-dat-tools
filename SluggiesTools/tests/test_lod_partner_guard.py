@@ -200,6 +200,55 @@ class LodPartnerWarningsTests(unittest.TestCase):
         self.assertEqual(self._warnings(low, 1, high), [])
 
 
+class LowFitTests(unittest.TestCase):
+    """``low_fit_problems``: whether a slot's current Low model may stay under a new High model."""
+
+    CHAIN = {b: (b - 1, 0.0) for b in range(1, 91)}      # bone b hangs under bone b - 1
+
+    def fit(self, high, low, tex_count=6, binds=(0, 5), vanilla=91):
+        import LodTextureSync
+        bind_list = [mock.Mock(texture=t) for t in binds]
+        with mock.patch.object(LodTextureSync, 'texture_count', return_value=tex_count), \
+                mock.patch.object(LodTextureSync, 'texture_binds', return_value=bind_list):
+            return guard.low_fit_problems(high, low, vanilla)
+
+    def test_same_skeleton_and_textures_fit(self):
+        self.assertEqual(self.fit(_block('mario.gpl', 91, {}, self.CHAIN), _block('L_mario.gpl', 91, {}, self.CHAIN)),
+                         [])
+
+    def test_bones_added_to_the_high_model_fit(self):
+        chain = {**self.CHAIN, 91: (5, 1.0)}
+        self.assertEqual(self.fit(_block('mario.gpl', 92, {}, chain), _block('L_mario.gpl', 91, {}, self.CHAIN)), [])
+
+    def test_bones_removed_from_the_high_model_do_not_fit(self):
+        problems = self.fit(_block('mario.gpl', 90, {}, self.CHAIN), _block('L_mario.gpl', 91, {}, self.CHAIN))
+        self.assertTrue(any('bones removed' in p for p in problems))
+
+    def test_reparented_bone_does_not_fit(self):
+        moved = {**self.CHAIN, 40: (3, 0.0)}
+        problems = self.fit(_block('mario.gpl', 91, {}, moved), _block('L_mario.gpl', 91, {}, self.CHAIN))
+        self.assertTrue(any('parent chains differ: bone 40' in p for p in problems))
+
+    def test_added_bone_placed_differently_still_fits(self):
+        # past the vanilla skeleton the Low model is posed from the High bone anyway (lod_partner_warnings)
+        high = _block('mario.gpl', 92, {}, {**self.CHAIN, 91: (5, 1.0)})
+        low = _block('L_mario.gpl', 92, {}, {**self.CHAIN, 91: (9, 1.0)})
+        self.assertEqual(self.fit(high, low), [])
+
+    def test_low_drawing_past_the_high_skeleton_does_not_fit(self):
+        problems = self.fit(HIGH_91, LOW_ON_NEW_BONE)
+        self.assertTrue(any('draws or skins on bone(s) 91' in p for p in problems))
+
+    def test_texture_past_the_high_tex_does_not_fit(self):
+        problems = self.fit(HIGH_92, LOW_ON_OLD_BONE, tex_count=5, binds=(0, 5))
+        self.assertTrue(any('binds texture(s) 5' in p for p in problems))
+
+    def test_another_character_or_a_high_model_does_not_fit(self):
+        self.assertTrue(self.fit(HIGH_92, _block('L_kinopio.gpl', 92, {})))
+        self.assertTrue(self.fit(HIGH_92, HIGH_92))
+        self.assertTrue(self.fit(HIGH_92, None))
+
+
 class EntryExistsTests(unittest.TestCase):
     def test_stops_at_the_next_chunks_entry_run(self):
         entry = struct.pack('>12I', hh._DAT_FNAME_PTR, *([0] * 11))

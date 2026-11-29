@@ -302,17 +302,17 @@ def overwrite_error(source_model: dict, target_model: Optional[dict], target_nam
     an identity (``model_identity`` None) on either side is refused too: it
     cannot be shown to be the same model."""
     if target_model is None:
-        return (f"{target_name} exists but is not a readable .sluggie file. Pick a new file "
-                "name or a .sluggie of this model.")
+        return (f"{target_name} exists but is not a readable .sluggie. Pick a new name or this "
+                "model's .sluggie.")
     source, target = model_identity(source_model), model_identity(target_model)
     if source is None:
-        return (f"The selection's .sluggie does not say which game model it is (ChunkNumber, FileIndex or "
-                f"ModelOffset is missing), so it may not replace {target_name}. Pick a new file name.")
+        return (f"The selection's .sluggie has no model identity; it may not replace {target_name}. "
+                "Pick a new file name.")
+    if target is None:
+        return f"{target_name} has no model identity. Pick a new name or this model's .sluggie."
     if target != source:
-        return (f"{target_name} belongs to a different model (directory {target[0] if target else '?'}, "
-                f"file {target[1] if target else '?'}, offset {target[2] if target else '?'}) than the "
-                f"selection (directory {source[0]}, file {source[1]}, offset {source[2]}). Pick a new "
-                "file name or a .sluggie of this model.")
+        return (f"{target_name} is another model (dir {target[0]}, file {target[1]}, {target[2]}). "
+                "Pick a new name or this model's .sluggie.")
     return None
 
 

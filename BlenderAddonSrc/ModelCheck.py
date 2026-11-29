@@ -421,11 +421,8 @@ def check_added_bone_names(context, scope):
     if hand_made:
         yield Finding("hand_made_bones", ERROR, arm.name,
                       core.plural(len(hand_made), "Hand-made bone") + " not in the model",
-                      f"{', '.join(hand_made)}: made with Blender's own bone tools, so no mesh can be "
-                      "attached to them and they are not exported. 'Renumber Added Bones' in the "
-                      "Sluggies sidebar (the fix here) takes them into the model as added bones "
-                      "(bone_<id> names). Untick Deform on a helper bone that should stay out of "
-                      "the game.",
+                      f"{', '.join(hand_made)}: made with Blender bone tools, not exported. "
+                      "Fix makes them added bones; untick Deform on helpers.",
                       "renumber_bones", {"armature": arm.name})
         return
     donor_count = HostBoneScene._donor_bone_count(arm)
@@ -567,24 +564,19 @@ def check_mesh_props(context, scope):
                 # Only the skinned body (submesh 0) may follow several bones.
                 shown = ", ".join(f"bone_{b}" for b in bones[:6]) + (" ..." if len(bones) > 6 else "")
                 yield Finding("static_several_bones", WARNING, obj.name, "Static mesh on several bones",
-                              f"{obj.name} has no Sluggies properties, so it is not exported, and its "
-                              f"vertices are weighted to {len(bones)} bones ({shown}). Only the main "
-                              "body may follow several bones; every other mesh follows exactly one. "
-                              "Remove all but one bone influence (Make into submesh does that and "
-                              f"makes it part of the model), or {MERGE_HINT}.",
+                              f"{obj.name}: not exported (no Sluggies properties), weighted to "
+                              f"{len(bones)} bones ({shown}); only the main body may use several. "
+                              f"Make into submesh (one bone), or {MERGE_HINT}.",
                               action_id="make_submesh", action_args=make_submesh)
             elif index is None and scope.model is not None:
                 yield Finding("mesh_props", WARNING, obj.name, "Not linked to a submesh",
-                              f"{obj.name} lacks the VertexBuffer* properties that tie it to a "
-                              "submesh of the .sluggie, and no submesh matches it, so it is not "
-                              f"exported. {MAKE_SUBMESH_HINT}, or {MERGE_HINT}."
+                              f"{obj.name}: no submesh link, not exported. {MAKE_SUBMESH_HINT}, or {MERGE_HINT}."
                               + _foreign_groups_note(obj),
                               action_id="make_submesh", action_args=make_submesh)
             elif index is not None:
                 yield Finding("mesh_props", WARNING, obj.name, "Submesh link lost",
-                              f"{obj.name} lacks the VertexBuffer* properties that tie it to "
-                              f"submesh {index}, so it is not exported. The fix restores them "
-                              "from the .sluggie.",
+                              f"{obj.name}: link to submesh {index} lost, not exported. "
+                              "Fix restores it from the .sluggie.",
                               "restore_mesh_props", {"object": obj.name, "sluggie": scope.sluggie_path,
                                                      "index": index})
         elif scope.model is not None and _submesh_index(scope, obj) is None:
@@ -605,10 +597,8 @@ def check_duplicate_claims(context, scope):
         names = ", ".join(o.name for o in objs)
         if scope.for_export:
             yield Finding("duplicate_claim", ERROR, objs[1].name, "Same submesh twice",
-                          f"{objs[0].name} and {objs[1].name} both belong to submesh {index}. Select "
-                          "only one of them and export again. To keep both in the game, turn one into "
-                          "a submesh of its own first: 'Make Active Mesh into a Submesh' in the "
-                          "Sluggies sidebar.")
+                          f"{objs[0].name} and {objs[1].name} are both submesh {index}. Export one, "
+                          "or make the other a submesh first (Make Active Mesh into a Submesh).")
         else:
             # The one that stays the imported submesh: an imported edit (`_edit`), else the first.
             keeper = next((o for o in objs if o.name.split('.')[0].endswith('_edit')), objs[0])
@@ -616,12 +606,9 @@ def check_duplicate_claims(context, scope):
                 if obj is keeper:
                     continue
                 yield Finding("duplicate_claim", INFO, obj.name, f"Same submesh as {keeper.name}",
-                              f"{names} all belong to submesh {index} (a copy or a separated part keeps "
-                              "the properties of the mesh it came from); only one of them can export as "
-                              f"it. Make into submesh turns {obj.name} into a submesh of its own on a "
-                              f"bone you pick: its link to submesh {index} is removed, its materials "
-                              f"keep their look, and {keeper.name} stays the imported submesh. Or "
-                              "export only one of them.",
+                              f"{names} are all submesh {index} (copied properties); only one exports. "
+                              f"Make into submesh gives {obj.name} its own bone; {keeper.name} stays "
+                              f"submesh {index}.",
                               action_id="make_submesh", action_args={"object": obj.name})
     by_custom = {}
     for obj in scope.meshes:
@@ -906,9 +893,9 @@ def check_body_weights(context, scope):
         if over and not scope.for_export:
             yield Finding("overweighted", WARNING, obj.name,
                           f"{core.plural(len(over), 'vert')} on > {core.MAX_BONE_INFLUENCES} bones",
-                          f"{obj.name}: {len(over)} vertex(es) are weighted to more than "
-                          f"{core.MAX_BONE_INFLUENCES} bones; more did not work in-game. The fix "
-                          f"keeps the strongest {core.MAX_BONE_INFLUENCES} and normalizes them.",
+                          f"{obj.name}: {len(over)} vertex(es) on more than "
+                          f"{core.MAX_BONE_INFLUENCES} bones. Fix keeps the strongest "
+                          f"{core.MAX_BONE_INFLUENCES}, normalized.",
                           "limit_weights", {"object": obj.name})
 
 
@@ -1096,9 +1083,8 @@ def _image_findings(scope, obj, mat, image, new, tex_dir, reserved):
         # The patcher reads tex/<name>; the export copies a PNG from
         # elsewhere in (a free name if taken), so this only tells.
         yield Finding("outside_tex", WARNING, obj.name, "PNG outside tex/",
-                      f"Texture PNG for material '{mat.name}' is not in the resolved tex folder: "
-                      f"{os.path.join(tex_dir, os.path.basename(path))}. The export copies it there; "
-                      f"the fix copies {path} now (a free name if taken) and points the image at the copy.",
+                      f"'{mat.name}': PNG not in {tex_dir}. Export copies it; "
+                      "fix copies it now and relinks the image.",
                       "copy_to_tex", {**fix_tex, "reserved": reserved})
     size = _texture_size(path, image) if not scope.for_export else None
     if size and max(size) > core.GX_MAX_TEXTURE_DIMENSION:
@@ -1129,9 +1115,7 @@ def check_texture_bindings(context, scope):
     count = len(descriptors)
     index_by_name = {d.get("TextureFileName"): int(d["TextureIndex"])
                      for d in descriptors if d.get("TextureFileName")}
-    low_hint = ("Low-poly model textures are owned by the paired main model; a low-poly material can only "
-                "show one of the main model's textures (see Manage texture slots). Add new PNGs on the "
-                "main model and export it first")
+    low_hint = "Low uses High's textures (Manage texture slots). Add PNGs on High, export High"
     for obj in scope.meshes:
         custom = _is_custom(obj)
         new_pngs = []
@@ -1297,10 +1281,8 @@ def _lost_armature_finding(context, obj, gone_rig):
         parts.append("has an Armature modifier without an armature")
     text = "Armature modifier without armature" if links == ['modifier_empty'] else "Armature deleted from the scene"
     return Finding("lost_armature", WARNING, obj.name, text,
-                   f"{obj.name} {' and '.join(parts)}, so it follows no bones and is in no model. Rebind to "
-                   "armature points its Armature modifier at a Sluggies armature of the scene that you pick "
-                   "and, when the mesh has no parent in the scene, parents it there (its world position is "
-                   "kept). Check Models then tells what else the mesh needs in that model.",
+                   f"{obj.name} {' and '.join(parts)}: follows no bones, in no model. "
+                   "Rebind to armature points it at an armature you pick (keeps position).",
                    action_id="rebind_armature", action_args={"object": obj.name})
 
 
@@ -1405,19 +1387,16 @@ def _player_memory_text(need, parts):
     if level is None:
         top = core.player_heap_usable(core.PLAYER_HEAP_MAX_KB)
         return (ERROR, "Too big for player memory", f"Over {core.format_heap_kb(core.PLAYER_HEAP_MAX_KB)}",
-                f"This character needs about {files}: {need - top:,} bytes more than the largest player memory "
-                f"(Player memory {core.format_heap_kb(core.PLAYER_HEAP_MAX_KB)}, {top:,} bytes), so the game "
-                "crashes when it loads onto the field. Make the meshes or textures smaller. Export still works.")
+                f"Needs ~{files}, {need - top:,} B over max player memory: crashes on field. "
+                "Shrink meshes/textures.")
     extra_kb, big = level
     name = core.format_heap_kb(extra_kb)
-    detail = (f"This character needs about {files}; the stock player memory holds {stock:,}, so the game "
-              f"crashes when it loads onto the field. Pick Player memory {name} or more "
-              f"({core.player_heap_usable(extra_kb):,} bytes) in the SluggiesTools character grid.")
+    detail = (f"Needs ~{files}, stock {stock:,}: crashes on field. "
+              f"Set Player memory ≥ {name} (character grid).")
     if big:
-        detail += (f" That level needs Dolphin with MEM2 at 128 MB: without the override (and on a real Wii) "
-                   f"the game keeps +{core.PLAYER_HEAP_SAFE_KB} KB and crashes.")
+        detail += " Needs Dolphin MEM2 128 MB override; crashes on real Wii."
     elif extra_kb > core.PLAYER_HEAP_SAFE_KB:
-        detail += " That is past the stock-memory budget: a busy scene may run out of game memory."
+        detail += " Past stock budget: busy scenes may run out of memory."
     if extra_kb in core.EXPERIMENTAL_HEAP_LEVELS_KB:
         detail += " That level is experimental."
     return WARNING, f"Needs player memory {name}", f"Player memory {name}", detail

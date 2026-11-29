@@ -36,14 +36,13 @@ SHADER_MODE_DESCRIPTIONS = {
             "hidden while the right hand wears the mitt",
     "LhSp": "Left-hand specular: like Spec, but parts with vertex alpha 0 are "
             "hidden while the left hand wears the mitt",
-    "GhSp": "Ghost specular: shaped like the hand modes. Vanilla only on Birdo's "
-            "ring and diamond; drew invisible as a new surface on Wario's cap",
-    "SpRf": "Specular plus reflection. Rare (11 vanilla surfaces); its other "
-            "parameter bytes are not decoded",
+    "GhSp": "Ghost specular: like the hand modes. Game uses it only on Birdo's "
+            "ring and diamond; may draw invisible as a new surface",
+    "SpRf": "Specular plus reflection. Rare; other parameters not decoded",
     "Shdw": "Unlit, no specular. Stadium and map objects only: crashes and draws "
             "black on characters",
-    "Audi": "Unlit stadium shader (15 vanilla surfaces), not decoded",
-    "Oeka": "Unlit shader (1 vanilla surface), not decoded",
+    "Audi": "Unlit stadium shader, not decoded",
+    "Oeka": "Unlit shader, not decoded",
 }
 
 # The Type-7 modes a donor surface can switch between, by class. Mirrors
@@ -99,12 +98,12 @@ BUILTIN_TEMPLATES = {
     ),
     "rigid_shdw_v1": BuiltinTemplate(
         layers=1, shader_mode="Shdw",
-        description="Shadow shader, one texture layer; vanilla uses it on stadiums and map objects",
+        description="Shadow shader, one texture layer; for stadiums and map objects",
         verified_in_game=True,   # declared by the user, 2026-11-15
     ),
     "rigid_ghsp_v1": BuiltinTemplate(
         layers=2, shader_mode="GhSp",
-        description="Ghost specular; vanilla uses it only on Birdo's ring and diamond",
+        description="Ghost specular; game uses it only on Birdo's ring and diamond",
         verified_in_game=True,   # declared by the user, 2026-11-15
     ),
     "rigid_rhsp_v1": BuiltinTemplate(

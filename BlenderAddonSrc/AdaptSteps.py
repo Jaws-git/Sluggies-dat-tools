@@ -18,42 +18,32 @@ _ADAPT_TRANSFORM_DESCRIPTION = (
 
 _ADAPT_STEPS = (
     ('CLEANUP', "Clean Up",
-     "On meshes not imported from a .sluggie (all of them, or the selected ones; a selected "
-     "non-Sluggies armature includes its children): remove smoothing and mask modifiers, physics "
-     "simulations, loose vertices and edges, empty vertex groups and unused material slots. "
-     "Duplicate vertices are not merged (use Merge by Distance yourself if needed). "
-     "Materials themselves stay as they are"),
+     "Meshes not from a .sluggie (selected, else all): remove smooth/mask modifiers, physics, "
+     "loose geometry, empty groups, unused slots. Doubles not merged"),
     ('ARMATURE', "Assign to Armature",
-     "Parent the meshes not imported from a .sluggie (all of them, or the selected ones; a selected "
-     "non-Sluggies armature includes its children) to the "
-     "Sluggies armature you pick, keeping where they are, and point their Armature modifiers at it"),
+     "Parent meshes not from a .sluggie (selected, else all) to a Sluggies armature you pick, "
+     "in place, with Armature modifiers on it"),
     # Hidden for now; SLUGGIES_OT_adapt_transform is kept unregistered. To bring
     # it back, uncomment this entry, its _ADAPT_STEP_OPERATORS entry and its
     # register/unregister lines.
     # ('TRANSFORM', "Scale and Position", _ADAPT_TRANSFORM_DESCRIPTION),
     ('MESHES', "Join or Replace Meshes",
-     "For the Sluggies armature selected (or above the selected object): join each added mesh into the "
-     "main body, let one replace it, add it as a rigid submesh on a free bone, let it replace or join "
-     "one of the model's own rigid meshes (a bat, a glove), or ignore it"),
+     "Per added mesh: join into the body, replace it, add as rigid submesh, replace or join a "
+     "rigid mesh (bat, glove), or ignore"),
     ('WEIGHTS', "Map Weights or Autorig",
-     "For the Sluggies armature selected (or above the selected object): map the main body's vertex "
-     "groups from its old rig onto the Sluggers bones, or weight it automatically"),
+     "Map the body's old vertex groups onto the Sluggers bones, or weight it automatically"),
     ('MATERIALS', "Convert Materials",
-     "For the Sluggies armature selected (or above the selected object): pick the shader mode and "
-     "specular strength of each new material of the main body and rigid submeshes, turn them into "
-     "Sluggers surfaces with a PNG texture, and remove the nodes that do not feed a shader's colour. "
-     "In a saved .blend, the textures the models use are then copied to <blend name>_Tex next to it"),
+     "Pick shader mode and specular per new material, convert to Sluggers surfaces with a PNG. "
+     "Saved .blend: textures copied to <blend name>_Tex"),
     ('LOWPOLY', "Generate Lowpoly",
-     "For the High model selected (or above the selected object), with its Low (_L_) model imported too: "
-     "copy its meshes to the Low model, each left out, unchanged or decimated. The main body replaces "
-     "the Low model's body, a rigid mesh the Low model's mesh on its bone"),
+     "Copy the High model's meshes to its imported Low (_L_) model: left out, unchanged or "
+     "decimated each"),
     # Opens the regular Check Models dialog (its own tooltip shows).
     ('CHECK', "Check For Problems", "Check the models in the scene for problems"),
     # Shown only while the selected model's High and Low are both imported.
     ('EXPORT', "Export (High+Low)",
-     "For the High or Low model selected (or above the selected object), with its partner imported too: "
-     "export both into .sluggie files of one name, the High model first. Every visible mesh of each "
-     "model is exported; hidden or deleted original meshes are left out of the game"),
+     "Export the selected model and its imported partner under one name. Visible meshes only; "
+     "hidden or deleted originals are left out of the game"),
 )
 
 

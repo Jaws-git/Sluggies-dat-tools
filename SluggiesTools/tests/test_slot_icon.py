@@ -680,3 +680,22 @@ class GuiTests(TempDir):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SpareIconEntryTests(unittest.TestCase):
+    """A spare row off the wheels keeps its portraits in ``spare_icons`` (``slot_plan._set_icon``)."""
+
+    def test_off_wheel_spare_row_gets_a_spare_icons_entry(self):
+        config = {}
+        self.assertIsNone(slot_plan._set_icon(config, 0x47, {'side': 'a.png', 'front': 'b.png'}))
+        self.assertEqual(config, {'spare_icons': [{'id': '0x47', 'icon': {'side': 'a.png', 'front': 'b.png'}}]})
+        self.assertIs(slot_plan._icon_entry(config, 0x47), config['spare_icons'][0])
+
+    def test_existing_entries_are_updated_and_keep_their_like(self):
+        config = {'spare_icons': [{'id': '0x48', 'icon': {'side': 'a.png', 'front': 'b.png', 'like': '0x00'}}],
+                  'wheels': [{'id': '0x49', 'wheel': '0x06'}]}
+        slot_plan._set_icon(config, 0x48, {'side': 'c.png', 'front': 'b.png'})
+        self.assertEqual(config['spare_icons'][0]['icon'], {'side': 'c.png', 'front': 'b.png', 'like': '0x00'})
+        slot_plan._set_icon(config, 0x49, {'side': 'd.png', 'front': 'e.png'})
+        self.assertEqual(config['wheels'][0]['icon'], {'side': 'd.png', 'front': 'e.png'})   # on a wheel: there
+        self.assertEqual(len(config['spare_icons']), 1)

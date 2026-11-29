@@ -79,7 +79,11 @@ def bti(b: bytes) -> int:
 # skinned block obeys them (180 unique blocks, 10,246 SK1/SK2 entries:
 # minimum count 3 for both kinds, maximum source bytes exactly 8180 / 4088).
 SKN_MIN_DIRECT_VERTICES = 3
-SKN_MAX_SOURCE_BYTES = {'SK1': 8180, 'SK2': 4088}
+# 'SKAcc': the game loads an SKAcc entry's source with one LCLoadBlocks call
+# (at most 128 cache lines; the 7-bit line count wraps beyond that) into a
+# 4 KB locked-cache buffer. Vanilla stays far below (largest entry 148
+# vertices), so the limit used is SK2's proven 4088 rather than the full 4096.
+SKN_MAX_SOURCE_BYTES = {'SK1': 8180, 'SK2': 4088, 'SKAcc': 4088}
 
 
 def skn_direct_entry_problem(kind: str, vertex_count: int, vertex_offset: int,
@@ -97,6 +101,21 @@ def skn_direct_entry_problem(kind: str, vertex_count: int, vertex_offset: int,
     if source > SKN_MAX_SOURCE_BYTES[kind]:
         return (f'{kind} entry source is {source} bytes ({vertex_count} vertices); '
                 f'the game allows at most {SKN_MAX_SOURCE_BYTES[kind]}')
+    return None
+
+
+def skn_accumulation_entry_problem(vertex_count: int, stride: int) -> str | None:
+    """Why an SKAcc entry would break the game's skinning, or None.
+
+    The entry's whole source (``count * stride`` bytes) is loaded into a
+    4 KB locked-cache buffer in one load of at most 128 cache lines. A
+    longer source wraps the line count (131 lines load as 3), so most of
+    the entry accumulates the previous entry's stale positions: the
+    vertices stretch into spikes when animated."""
+    source = vertex_count * stride
+    if source > SKN_MAX_SOURCE_BYTES['SKAcc']:
+        return (f'SKAcc entry source is {source} bytes ({vertex_count} vertices); '
+                f"the game allows at most {SKN_MAX_SOURCE_BYTES['SKAcc']}")
     return None
 
 

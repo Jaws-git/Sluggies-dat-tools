@@ -18,6 +18,8 @@ rules recorded in ``skn_section.html``:
   4088 bytes SK2) is split; an entry under 3 vertices is padded with repeats
   of its first vertex (extra slots with the same bind data and weight that no
   primitive references);
+- a bone's SKAcc supplement over the locked-cache cap (4088 source bytes,
+  340 vertices at stride 12) is split into several entries on that bone;
 - the flush array lists one vertex index per cache line an SKAcc write
   touches: the first slot starting in that line.
 """
@@ -176,9 +178,11 @@ def layout_skin(vertex_units: list, stride: int) -> SkinLayout:
     if slot_count > 0xFFFF:
         raise ValueError(f'{slot_count} position slots exceed the uint16 index range')
 
+    acc_cap = SKN_MAX_SOURCE_BYTES['SKAcc'] // stride
     accumulations = [
-        AccumulationEntry(bone, [(slot_of_vertex[vertex], vertex, n) for vertex, n in members])
+        AccumulationEntry(bone, [(slot_of_vertex[vertex], vertex, n) for vertex, n in members[start:start + acc_cap]])
         for bone, members in sorted(acc.items())
+        for start in range(0, len(members), acc_cap)
     ]
     acc_slots = [slot for entry in accumulations for slot, _vertex, _units in entry.members]
     write_back_end = max(

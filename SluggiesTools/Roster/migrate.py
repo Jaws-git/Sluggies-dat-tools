@@ -182,7 +182,7 @@ def new_id_customisations(char: dict | None, entry: dict | None, env: slot_plan.
 # --------------------------------------------------------------------------
 
 def _prefix_preset_icons(config: dict, icon_dir: str, plan: SwitchPlan) -> None:
-    for key in ('ids', 'wheels', icons.STOCK_KEY):
+    for key in icons.ICON_KEYS:
         for entry in config.get(key) or []:
             icon = entry.get('icon') if isinstance(entry, dict) else None
             if not isinstance(icon, dict) or icon.get('model') is not None:
@@ -245,7 +245,8 @@ def plan_switch(preset: dict, game_st: dict, game_derived, env: slot_plan.Env, s
     derived = game_derived.config
     chars = {c['id']: c for c in game_st.get('characters') or []}
     edited = {int(k, 16) for k in ((game_st.get('stat_edits') or {}).get('characters') or {})}
-    old_new, old_spares = _entries(derived, 'ids'), _entries(derived, 'wheels')
+    old_new = _entries(derived, 'ids')
+    old_spares = {**_entries(derived, icons.SPARE_KEY), **_entries(derived, 'wheels')}   # off-wheel portraits too
 
     def keep(cid, what):
         plan.carried.setdefault(cid, [])

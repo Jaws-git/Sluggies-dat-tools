@@ -152,6 +152,17 @@ class PatchNewIdTests(unittest.TestCase):
         self.assertEqual(plan.commands[2], ('--patch', HP, '--target-id', '0x66', '--as-low'))
         self.assertTrue(any('loads it twice' in w for w in plan.warnings))
 
+    def test_high_without_a_low_named_like_it_keeps_the_low_model_when_it_fits(self):
+        # Low files beside it, none named like it: the patch decides with --low-fallback, not --as-low
+        p = slot_plan.Pair(27, HP, None, HP, 'koopa', low_fallback=LOW)
+        plan = self.plan(0x66, p)
+        self.assertEqual(plan.commands[0], ('--patch', HP, '--target-id', '0x66', '--validate-only',
+                                            '--low-fallback', LOW))
+        self.assertEqual(plan.commands[2], ('--patch', HP, '--target-id', '0x66', '--low-fallback', LOW))
+        self.assertFalse(any('loads it twice' in w for w in plan.warnings))
+        self.assertTrue(any('keeps its current Low model if that fits' in n for n in plan.notes))
+        self.assertEqual(plan.to_json()['files']['low_fallback'], LOW)
+
     def test_low_alone_is_refused_on_a_new_id(self):
         # Fresh copy of its own source, and a kept directory whose HP is its partner: both refused.
         with self.assertRaisesRegex(slot_plan.PlanError, 'new ID takes a character as a whole'):
@@ -183,6 +194,17 @@ class PatchStockTests(unittest.TestCase):
         env = FakeEnv()
         self.plan(0x0D, env=env)
         self.assertEqual(env.skeleton_calls, [((27, 0), (31, 0)), ((27, 1), (31, 1))])
+
+    def test_low_fallback_is_skeleton_checked_too(self):
+        env = FakeEnv()
+        self.plan(0x0D, slot_plan.Pair(27, HP, None, HP, 'koopa', low_fallback=LOW), env=env)
+        self.assertEqual(env.skeleton_calls, [((27, 0), (31, 0)), ((27, 1), (31, 1))])
+
+    def test_inplace_high_ignores_the_low_fallback(self):
+        p = slot_plan.Pair(27, HP, None, HP, 'koopa', low_fallback=LOW)
+        plan = slot_plan.plan_patch(make_state(), make_config(), 0x09, p,
+                                    InplaceEnv({HP: 'skin entry vertex-count changes'}), STATE_FILE, NAMES_TEXT)
+        self.assertEqual(plan.commands, [('--patch', HP), ('--roster-state',)])
 
     def test_own_slot_needs_no_skeleton_check(self):
         env = FakeEnv()
@@ -705,17 +727,28 @@ class ClassifyTests(unittest.TestCase):
             self.assertEqual((p.high, p.low, p.stem, p.source), (hp, low, 'koopa', 0x09))
 
     def test_variant_pairs_with_the_partner_of_the_same_name(self):
-        # Variants saved under new names: High and Low pair by name, else with the exported file.
+        # Variants saved under new names: High and Low pair by name. A High without a Low named like it brings no
+        # Low, only the exported one as its fallback (the slot keeps its Low model while it fits); a Low without a
+        # High named like it still takes the exported High.
         hp_dir, low_dir = os.path.join(self.char, '1_koopa.gpl'), os.path.join(self.char, '2_L_koopa.gpl')
         hp = write_sluggie(hp_dir, '1_koopa.gpl.sluggie', 27, 0, 'koopa.gpl')
         hp_red = write_sluggie(hp_dir, '1_koopa_red.gpl.sluggie', 27, 0, 'koopa.gpl')
         hp_blue = write_sluggie(hp_dir, '1_koopa_blue.gpl.sluggie', 27, 0, 'koopa.gpl')
         low_red = write_sluggie(low_dir, '2_L_koopa_red.gpl.sluggie', 27, 1, 'L_koopa.gpl')
         low = write_sluggie(low_dir, '2_L_koopa.gpl.sluggie', 27, 1, 'L_koopa.gpl')
+        low_green = write_sluggie(low_dir, '2_L_koopa_green.gpl.sluggie', 27, 1, 'L_koopa.gpl')
         self.assertEqual(slot_plan.classify(hp_red).low, low_red)
+        self.assertIsNone(slot_plan.classify(hp_red).low_fallback)
         self.assertEqual(slot_plan.classify(low_red).high, hp_red)
         self.assertEqual(slot_plan.classify(hp).low, low)
-        self.assertEqual(slot_plan.classify(hp_blue).low, low)
+        blue = slot_plan.classify(hp_blue)
+        self.assertEqual((blue.low, blue.low_fallback), (None, low))
+        self.assertEqual(slot_plan.classify(low_green).high, hp)
+
+    def test_high_without_any_low_has_no_fallback(self):
+        hp = write_sluggie(os.path.join(self.char, '1_koopa.gpl'), '1_koopa.gpl.sluggie', 27, 0, 'koopa.gpl')
+        p = slot_plan.classify(hp)
+        self.assertEqual((p.low, p.low_fallback), (None, None))
 
     def test_partner_of_another_chunk_is_ignored(self):
         hp = write_sluggie(os.path.join(self.char, '1_koopa.gpl'), '1_koopa.gpl.sluggie', 27, 0, 'koopa.gpl')

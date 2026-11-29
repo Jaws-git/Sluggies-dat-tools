@@ -833,7 +833,22 @@ character keeps its own icon records, which are only pointed at the new art).
 ```
 
 The unused characters (`0x47`–`0x4C`) take their icon on their `wheels`
-entry instead.
+entry instead, or, when they are not on a wheel, in `spare_icons`.
+
+### `spare_icons`: portraits for unused characters that are not on a wheel
+
+A list of `{"id": …, "icon": …}` for `0x47`–`0x4C`, with `icon` as for
+`wheels`. Use it when the unused characters appear some other way (for
+example through a Gecko code): it adds their portraits and nothing else.
+Their selector rows and wheels stay as they are. An ID that has a `wheels`
+entry takes its icon there instead (listing it in both is refused).
+
+```json
+"spare_icons": [{"id": "0x47", "icon": {"side": "black_yoshi_side.png", "front": "black_yoshi_front.png"}}]
+```
+
+The GUI writes these entries itself: renaming a character (or any other
+roster rebuild) keeps the unused characters' portraits this way.
 
 ### `stock_stats`: other stats for stock characters (`0x00`–`0x4C`)
 

@@ -374,6 +374,17 @@ class LayoutSkinTests(unittest.TestCase):
         # Slots 0-3 span bytes 0-48: lines 0 and 1, first slots 0 and 3.
         self.assertEqual(layout.flush, [0, 3])
 
+    def test_long_accumulation_is_split_at_the_locked_cache_cap(self):
+        # 349 vertices x 12 = 4188 source bytes: over the 4 KB buffer the
+        # game loads an SKAcc source into (the load wraps to 3 cache lines).
+        count = 349
+        layout = sr.layout_skin([[(3, 128), (6, 100), (7, 28)]] * count, STRIDE)
+        self.assertEqual([(acc.bone, len(acc.members)) for acc in layout.accumulations], [(7, 340), (7, 9)])
+        for acc in layout.accumulations:
+            self.assertLessEqual(len(acc.members) * STRIDE, SKN_MAX_SOURCE_BYTES['SKAcc'])
+        members = [member for acc in layout.accumulations for member in acc.members]
+        self.assertEqual(members, [(layout.slot_of_vertex[v], v, 28) for v in range(count)])
+
     def test_too_many_slots_are_refused(self):
         with self.assertRaisesRegex(ValueError, 'uint16'):
             sr.layout_skin([[(b, 256)] for b in range(1, 22000)], STRIDE)

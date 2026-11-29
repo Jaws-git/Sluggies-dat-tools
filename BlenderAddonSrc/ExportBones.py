@@ -121,9 +121,7 @@ def _srt_type_for(bone_name, translation, rotation, scale, warnings):
         srt_type |= SRT_TYPE_TRANSLATION
     if any(abs(v - 1.0) > 1e-6 for v in (scale.x, scale.y, scale.z)):
         warnings.append(
-            f"{bone_name}: bone scale is not 1; no vanilla bone carries one and the "
-            "SRT type byte has no known scale bit, so the scale is exported but the "
-            "game is expected to ignore it."
+            f"{bone_name}: scale ≠ 1, exported but likely ignored in game."
         )
     return srt_type
 

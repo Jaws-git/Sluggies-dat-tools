@@ -244,9 +244,7 @@ def limited_warning(object_name: str, vertices: Sequence[int]) -> str:
     shown = ', '.join(str(v) for v in vertices[:8]) + (', ...' if len(vertices) > 8 else '')
     return (
         f'{object_name}: {len(vertices)} vertex(es) were weighted to more than '
-        f'{MAX_BONE_INFLUENCES_PER_VERTEX} bones (vertex {shown}); the weakest weights were left out '
-        f'and the strongest {MAX_BONE_INFLUENCES_PER_VERTEX} kept, because more do not work in-game. '
-        'The fix of this finding in Check Models does the same in the scene.'
+        f'{MAX_BONE_INFLUENCES_PER_VERTEX} bones (vertex {shown}); weakest weights dropped'
     )
 
 
@@ -298,9 +296,8 @@ def unskinnable_error(object_name: str, by_bone: Dict[int, int]) -> str:
     -> vertex count, from :func:`split_unweighted`)."""
     vertices = ', '.join(f'bone_{bone}: {count}' for bone, count in sorted(by_bone.items()))
     return (
-        f"{object_name}: {bone_list(by_bone)} can't be used for skinning (this model has no "
-        f"such bone). Vertices weighted only to {'it' if len(by_bone) == 1 else 'them'}: "
-        f"{vertices}. Please move the weights to a bone of this model."
+        f"{object_name}: model has no {bone_list(by_bone)}; vertices weighted only to "
+        f"{'it' if len(by_bone) == 1 else 'them'}: {vertices}. Move weights to a model bone."
     )
 
 
@@ -349,10 +346,9 @@ def position_range_error(object_name: str, geometry: 'cse.BoneLocalGeometry', qu
     low, high = rc.int16_range(quantize_info)
     position = geometry.positions[worst]
     return (
-        f'{object_name}: vertex {geometry.source_vertices[worst]} is at '
-        f'({position[0]:.4f}, {position[1]:.4f}, {position[2]:.4f}) in armature space; even '
-        f'position format {quantize_info}, the widest available, keeps every axis within '
-        f'{low:g}..{high:g}. Scale the body down or move it closer to the armature origin.'
+        f'{object_name}: vertex {geometry.source_vertices[worst]} out of range '
+        f'({position[0]:.2f}, {position[1]:.2f}, {position[2]:.2f}; max {low:g}..{high:g}). '
+        'Scale body down or move it toward the origin.'
     )
 
 

@@ -1352,7 +1352,11 @@ square on no cell. Portraits are resolved as the renderer does
 **Derive → rebuild** (`Roster/derive.py`): the derived config holds own
 directories as their existing DAT routes and portraits as the bank's own
 48×51 cells plus their CMPR blocks. Unchanged, derive → rebuild gives
-byte-identical `main.dol` and `dt_na.dat` (presets 01–04). The first rebuild
+byte-identical `main.dol` and `dt_na.dat` (presets 01–04). A spare row
+with portraits in the bank but no `wheels` entry (the unused characters
+shown through a Gecko code, with the icons step run on its own) becomes a
+`spare_icons` entry. Before 2026-11-29 these portraits were dropped, so every
+rename put Pink Yoshi back on 0x47–0x4C. The first rebuild
 after a model patch is the exception: the roster's own DAT blocks (for
 example the name table) land in other free space, because the patch took
 some. The content is the same, and the next round trip is byte-identical

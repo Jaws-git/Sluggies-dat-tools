@@ -348,10 +348,8 @@ def check_position_range(object_name, host_bone_id, geometry, quantize_info=POSI
     position = geometry.positions[worst]
     distance = sum(v * v for v in position) ** 0.5
     raise ValueError(
-        f'{object_name}: vertex {geometry.source_vertices[worst]} is at bone-local '
-        f'({position[0]:.4f}, {position[1]:.4f}, {position[2]:.4f}), {distance:.4f} units from '
-        f'host bone {host_bone_id}; positions must stay within {low:g}..{high:g} on every axis. '
-        'Move the mesh closer to its host bone or choose a host bone nearer to the mesh.'
+        f'{object_name}: vertex {geometry.source_vertices[worst]} {distance:.2f} units from '
+        f'bone {host_bone_id}, max {low:g}..{high:g} per axis. Move closer or pick a nearer bone.'
     )
 
 
@@ -383,8 +381,7 @@ def select_position_format(
         check_position_range(object_name, host_bone_id, geometry, coarsest)
     except ValueError as error:
         raise ValueError(
-            f'{error} QuantizeInfo {coarsest} is already the widest position '
-            'format available, so no loss of precision can bring this mesh in range.'
+            f'{error} (Already the widest position format, QuantizeInfo {coarsest}.)'
         ) from None
     raise AssertionError('coarsest candidate reported a fit it does not have')
 
@@ -670,15 +667,10 @@ def build_custom_submesh_entry(
     position_format = select_position_format(object_name, host_bone_id, geometry)
     quantize_info = position_format[1]
     if warnings is not None and quantize_info != POSITION_FORMAT[1]:
-        low, high = int16_range(quantize_info)
         steps_coarser = POSITION_FORMAT[1] - quantize_info
         warnings.append(
-            f'{object_name}: sits too far from host bone {host_bone_id} for the usual '
-            f'position precision, so it was quantized at QuantizeInfo {quantize_info} '
-            f'({low:g}..{high:g} per axis, {1 / int16_divisor(quantize_info):g} units per step, '
-            f'{2 ** steps_coarser}x coarser than normal). Graphical inconsistencies such as '
-            'flickering may occur (seen in a stadium). Host it on a nearer bone, or move it '
-            'closer to this one, to keep full precision.'
+            f'{object_name}: far from bone {host_bone_id}, stored {2 ** steps_coarser}x coarser '
+            '(may flicker). Use a nearer bone.'
         )
     positions = encode_positions(object_name, geometry, position_format)
     faces_data, faces_count = encode_faces(object_name, geometry.faces)

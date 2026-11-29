@@ -35,6 +35,7 @@ for _index, _path in enumerate((ROOT_DIR, TOOLS_DIR, HS_DIR)):
 import SluggiesTools.slogger as slogger  # noqa: E402
 import SluggiesTools.texture_helper as _tex  # noqa: E402
 import SluggiesTools.model_files as _model_files  # noqa: E402
+import SluggiesTools.low_change as _low_change  # noqa: E402
 from SluggiesTools.binfmt import decode_field as _decode_field  # noqa: E402
 from SluggiesTools.binfmt import load_sluggie as _load_sluggie  # noqa: E402
 import UntanglePolicy  # noqa: E402
@@ -45,6 +46,7 @@ HS_MAIN_SCRIPT = os.path.join(HS_DIR, 'HammerspaceMain.py')
 COLLISION_SCRIPT = os.path.join(HS_DIR, 'StadiumCollision.py')
 # Model directories of the unused characters: no data block of their own, written only through Hammerspace.
 UNUSED_CHARACTER_DIR_INDICES = frozenset(UntanglePolicy.UNUSED_CHARACTER_DIRS)
+LOW_DOES_NOT_FIT = 3  # HammerspaceMain --check-low-fit's exit code for "the Low model does not fit"
 
 
 _SLUGGIE_CACHE = {}
@@ -471,9 +473,70 @@ def _build_partner_block(path, model, out_path, target_id=None):
     return subprocess.run(cmd, cwd=HS_DIR).returncode == 0
 
 
-def run_patching(filenames, unpatch=False, target_id=None, as_low=False, validate_only=False, target_file=None):
+def _check_low_fit(high_path, high_model, target_id, block_dir):
+    """``(fits, low geo name, problems)`` for the slot's current Low model under the High model ``high_path`` as
+    it will be built (``HammerspaceMain --check-low-fit``). ``fits`` is None when that could not be checked (the
+    High model does not build, or the check failed; logged)."""
+    block = os.path.join(block_dir, 'high.bin')
+    if not _build_partner_block(high_path, high_model, block, target_id):
+        return None, None, []
+    report = os.path.join(block_dir, 'low_fit.json')
+    code = subprocess.run(python_script_command(HS_MAIN_SCRIPT, '--check-low-fit', block, report,
+                                                '--target-id', target_id), cwd=HS_DIR).returncode
+    if code not in (0, LOW_DOES_NOT_FIT):
+        return None, None, []
+    import json
+    try:
+        with open(report, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None, None, []
+    return code == 0, data.get('low'), list(data.get('problems') or [])
+
+
+def _with_low_fallback(filenames, target_id, low_fallback, validate_only):
+    """``filenames`` for a High-only slot patch with a ``low_fallback`` Low file: unchanged while the slot's current
+    Low model fits the new High model, else with ``low_fallback`` added (warned; a real write also records it for
+    the GUI, ``low_change``). A High model that does not build is left to its own patch to report; a failed
+    check takes the fallback (a Low model that may not fit could crash the game on load)."""
+    resolved = [_resolve_sluggie_quietly(f) for f in filenames]
+    highs = [r for r in resolved if r is not None and not _is_low_file(r[0])]
+    if len(filenames) != 1 or len(highs) != 1:
+        slogger.warning(f"--low-fallback ignored: it applies to one High model, not to {', '.join(filenames)}",
+                        source="dispatcher")
+        return filenames
+    high_path, high_model = highs[0]
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='sluggies_lowfit_') as block_dir:
+        fits, low_name, problems = _check_low_fit(high_path, high_model, target_id, block_dir)
+    high_name = os.path.basename(high_path)
+    fallback_name = os.path.basename(low_fallback)
+    if fits:
+        slogger.info(f"[LOD] slot {target_id} keeps its current Low model {low_name}: it fits the new {high_name} "
+                     f"(same character, skeleton and textures); {fallback_name} is not patched", source="dispatcher")
+        return filenames
+    if fits is None and not problems:
+        problems = ['the fit check could not run (see above)']
+    verb = 'would change' if validate_only else 'changed'
+    slogger.warning(
+        f"[LOD] slot {target_id}: Low model {verb} - it is now based on {fallback_name}. The current Low model "
+        f"{low_name or '(unreadable)'} does not fit the new {high_name}: " + '; '.join(problems),
+        source="dispatcher")
+    if not validate_only:
+        try:
+            _low_change.record(ROOT_DIR, target_id, high_path, low_fallback, low_name, problems)
+        except OSError as exc:
+            slogger.warning(f'[LOD] the Low model change was not recorded for the GUI: {exc}', source="dispatcher")
+    return list(filenames) + [low_fallback]
+
+
+def run_patching(filenames, unpatch=False, target_id=None, as_low=False, validate_only=False, target_file=None,
+                 low_fallback=None):
     """Patch or unpatch each file. Returns True when every file went through (a .png as much as a .sluggie:
     the batch menu, the GUI and every chain go by the exit code).
+
+    ``low_fallback`` (a slot patch of one High model, ``slot_plan``): the slot keeps its current Low model while it
+    fits the new High model, else this Low file is patched after it (``_with_low_fallback``).
 
     With ``target_id`` (a slot) the files go in high-poly first, and the first
     failure skips the rest: an ``L_`` model must not follow a high-poly model
@@ -485,6 +548,8 @@ def run_patching(filenames, unpatch=False, target_id=None, as_low=False, validat
         # high-poly file goes first (by the model it patches: a variant's name
         # need not say L_).
         filenames = sorted(filenames, key=_is_low_file)
+        if low_fallback is not None and not unpatch and not as_low and target_file is None:
+            filenames = _with_low_fallback(filenames, target_id, low_fallback, validate_only)
     pairs = {} if unpatch or validate_only or as_low or target_file is not None else _lod_pairs(filenames, target_id)
     if not pairs:
         return _run_patching(filenames, unpatch, target_id, as_low, validate_only, target_file)

@@ -416,7 +416,7 @@ def _check_shapes(meta: dict, config: dict, fingerprints: dict) -> None:
         raise PackError(f'{META_FILE} in the pack is damaged: "blocks" has not the expected shape')
     if not all(isinstance(fp, dict) for fp in fingerprints.values()):
         raise PackError(f'{FINGERPRINTS_FILE} in the pack is damaged: a slot\'s fingerprint is not an object')
-    for key in ('ids', 'wheels', icons.STOCK_KEY, 'character_voices', clip_files.SPECIES_KEY):
+    for key in (*icons.ICON_KEYS, 'character_voices', clip_files.SPECIES_KEY):
         entries = config.get(key) or []
         if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
             raise PackError(f'{STATE_FILE} in the pack is damaged: "{key}" is not a list of objects')
@@ -433,7 +433,7 @@ def _check_shapes(meta: dict, config: dict, fingerprints: dict) -> None:
 
 
 def _icon_entries(config: dict):
-    for key in ('ids', 'wheels', icons.STOCK_KEY):
+    for key in icons.ICON_KEYS:
         for entry in config.get(key) or []:
             if isinstance(entry, dict) and isinstance(entry.get('icon'), dict):
                 yield entry

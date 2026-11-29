@@ -499,7 +499,7 @@ class BuildEntryTests(unittest.TestCase):
         entry = self._entry(loop_colors=colors, infos=infos)
         self.assertEqual(FieldCodec.decode_field(entry['ColorChannelData']), bytes.fromhex('000fffff'))
         self.assertEqual(len(infos), 1)
-        self.assertIn(f'{len(loops) - 1} face corner(s)', infos[0])
+        self.assertIn(f'{len(loops) - 1} corner(s)', infos[0])
         self._entry(loop_colors={loop: (1.0, 1.0, 1.0, 1.0) for loop in loops}, infos=infos)
         self.assertEqual(len(infos), 1)        # all-white input reports nothing
 

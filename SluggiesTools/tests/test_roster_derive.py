@@ -260,6 +260,14 @@ CONFIGS = {
         'wheels': [{'id': '0x48', 'icon': dict(ICON, side_alt='grey.png')}, {'id': '0x49', 'icon': ICON}],
         'stock_icons': [{'id': '0x05', 'icon': {'side': 'grey.png', 'front': 'red.png', 'side_alt': 'green.png'}},
                         {'id': '0x01', 'icon': ICON}]},
+    'spare portraits off the wheels': {
+        'spare_icons': [{'id': '0x4A', 'icon': {'side': 'green.png', 'front': 'grey.png'}},
+                        {'id': '0x48', 'icon': ICON}]},
+    'spare portraits beside wheels': {
+        'ids': [{'id': '0x66', 'template': '0x00', 'icon': {'side': 'green.png', 'front': 'grey.png'}}],
+        'wheels': [{'id': '0x47', 'wheel': '0x06', 'icon': ICON}],
+        'spare_icons': [{'id': '0x49', 'icon': {'side': 'grey.png', 'front': 'red.png'}}],
+        'stock_icons': [{'id': '0x05', 'icon': {'side': 'red.png', 'front': 'green.png'}}]},
 }
 
 
@@ -358,6 +366,29 @@ class RoundTripTests(Harness):
         self.assertEqual(set(only) - {'version', 'comment'}, {'stock_icons'})
         image = self.build(CONFIGS['stock portraits only'])[4]
         self.assertIsNone(dol_hammerspace.DolHammerspace.open(image))   # no DOL code: stock sections and arena
+
+    def test_spare_portraits_off_the_wheels_are_carried(self):
+        """A spare row with portraits but no ``wheels`` entry (a Gecko code shows it) comes back as a
+        ``spare_icons`` entry, so a rename's rebuild keeps its portraits (2026-11-29: they were dropped)."""
+        derived = self.round_trip(CONFIGS['spare portraits off the wheels'])
+        self.assertEqual(set(derived) - {'version', 'comment'}, {'spare_icons'})
+        spare = derived['spare_icons']
+        self.assertEqual([e['id'] for e in spare], ['0x4A', '0x48'])          # bank order
+        self.assertEqual([e['icon']['like'] for e in spare], ['0x02', '0x00'])   # SPARE_DONORS
+        mixed = self.round_trip(CONFIGS['spare portraits beside wheels'])
+        self.assertEqual([e['id'] for e in mixed['wheels']], ['0x47'])
+        self.assertEqual([e['id'] for e in mixed['spare_icons']], ['0x49'])
+        self.assertIn('icon', mixed['wheels'][0])
+
+    def test_spare_icons_config_is_checked(self):
+        icon = {'side': 'red.png', 'front': 'green.png'}
+        for config, message in (
+                ({'spare_icons': [{'id': '0x05', 'icon': icon}]}, 'not a spare row'),
+                ({'spare_icons': [{'id': '0x47'}]}, 'needs an "id" and an "icon"'),
+                ({'spare_icons': {'id': '0x47'}}, 'must be a list'),
+                ({'wheels': [{'id': '0x47'}], 'spare_icons': [{'id': '0x47', 'icon': icon}]}, 'has a "wheels" entry')):
+            with self.subTest(message), self.assertRaisesRegex(icons.IconConfigError, message):
+                icons.parse_icons(config, self.icon_dir)
 
     def test_stock_names_are_carried(self):
         """A renamed stock character becomes a ``stock_names`` entry (with the table's

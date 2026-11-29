@@ -458,12 +458,11 @@ def _apply_inplace_normal_edits(obj, normal_buffer, loop_indices, errors, use_co
         donor_loop_count = len(_to_bytes(
             normal_buffer.get("NormalFacesData")
         )) // 2
+        print(f"Sluggies: {obj.name}: normal records lost their donor mapping "
+              f"({donor_loop_count} donor loops, {len(loop_indices)} mesh loops)")
         errors.append(
-            f"{obj.name}: standalone normal overwrite DROPPED — extended "
-            f"normal records could not preserve their donor mapping "
-            f"({donor_loop_count} donor loops, {len(loop_indices)} mesh loops). "
-            f"The donor normals were kept; your normal edits are NOT in this "
-            f"export. Keep the original topology or leave Overwrite Normals off."
+            f"{obj.name}: normal edits not exported (topology changed). "
+            "Keep topology or turn Overwrite Normals off."
         )
         normal_buffer.pop("NormalBufferDataEdited", None)
         normal_buffer.pop("NormalFacesDataEdited", None)
@@ -494,10 +493,7 @@ def _apply_inplace_normal_edits(obj, normal_buffer, loop_indices, errors, use_co
             slot_values[slot_idx] = record
     if normal_conflict:
         errors.append(
-            f"{obj.name}: standalone normal buffer conflict — loops sharing "
-            f"a donor slot have different edited normals. Normal overwrite "
-            f"DROPPED (would exceed original buffer size); your normal edits "
-            f"are NOT in this export."
+            f"{obj.name}: normal edits not exported (split normals on shared slots)."
         )
         normal_buffer.pop("NormalBufferDataEdited", None)
         normal_buffer.pop("NormalFacesDataEdited", None)

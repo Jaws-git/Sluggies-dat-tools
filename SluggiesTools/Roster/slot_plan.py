@@ -40,8 +40,15 @@ Patch:
   a slot holding other models gets its vanilla ones first, ``--unpatch
   --target-id``, when both files are patched). Any other slot refuses them.
 * **HP / ``L_``:** a picked file brings its partner from the sibling folder
-  (same chunk, same geo-name stem). An HP without ``L_`` partner is used as
-  the low-poly model too (``--as-low``, warned). An ``L_`` without HP partner
+  (same chunk, same geo-name stem). A picked HP brings only the ``L_`` file
+  named like it (``model_files.named_partner``); with other ``L_`` files
+  there but none named so, the slot keeps its current Low model while that
+  fits the new HP (``--low-fallback``: same character, no bone removed or
+  re-parented, no bone drawn past the HP skeleton, no texture past its TEX;
+  ``LodPartnerGuard.low_fit_problems``), else the exported ``L_`` file goes
+  in (warned in the log, toast in the GUI: ``low_change``). An HP without
+  any ``L_`` file beside it is used as the low-poly model too (``--as-low``,
+  warned). An ``L_`` without HP partner
   is refused on a new ID, and on a stock ID allowed only when the slot's
   current high-poly model is its partner (``L_`` binds textures by index into
   its HP's TEX). A **Low pick** (a patch edit with ``low`` and no ``file``,
@@ -230,6 +237,9 @@ class Pair:
     low: str | None
     picked: str
     stem: str                       # geo-name stem shared by both models (``luigi``)
+    # A High pick with no Low named like it (``model_files.named_partner``): the Low file the slot takes only when
+    # its current Low model does not fit the new High model (``--low-fallback``)
+    low_fallback: str | None = None
 
     @property
     def source(self) -> int:
@@ -260,10 +270,11 @@ def _role(model: dict, folder: str) -> tuple[int | None, bool, str]:
     return model.get('ChunkNumber'), is_low, model_icons._stem(stem)
 
 
-def _partner(path: str, chunk: int, is_low: bool, stem: str) -> str | None:
-    """The other model's ``.sluggie`` in a sibling folder (same chunk, same stem, the other role). With several
-    (variants saved under new names): the one named like ``path``, else the exported one
-    (``model_files.pick_partner``), else the first."""
+def _partner(path: str, chunk: int, is_low: bool, stem: str) -> tuple[str | None, str | None]:
+    """``(named, fallback)``: the other model's ``.sluggie`` in a sibling folder (same chunk, same stem, the other
+    role). ``named``: the one named like ``path`` (``model_files.named_partner``); ``fallback`` (only without
+    ``named``): the exported one, else the only or first one (``model_files.pick_partner``). Both None without
+    any."""
     folder = os.path.dirname(os.path.abspath(path))
     parent = os.path.dirname(folder)
     try:
@@ -285,8 +296,11 @@ def _partner(path: str, chunk: int, is_low: bool, stem: str) -> str | None:
             if other.get('ChunkNumber') == chunk and other.get('FileIndex') == (HIGH_FILE if is_low else LOW_FILE):
                 matches.append(candidate)
     if not matches:
-        return None
-    return model_files.pick_partner(matches, path) or matches[0]
+        return None, None
+    named = model_files.named_partner(matches, path)
+    if named:
+        return named, None
+    return None, model_files.pick_partner(matches, path) or matches[0]
 
 
 def inplace_only_edits(path: str) -> str | None:
@@ -319,9 +333,12 @@ def classify(path: str) -> Pair:
     if model.get('FileIndex') not in (HIGH_FILE, LOW_FILE):
         raise PlanError(f'{os.path.basename(path)} is file {model.get("FileIndex")} of its directory, not a '
                         'character model (only the High model, file 0, and its Low partner, file 1)')
-    partner = _partner(path, chunk, is_low, stem)
-    high, low = (partner, path) if is_low else (path, partner)
-    return Pair(chunk, high, low, path, stem)
+    named, fallback = _partner(path, chunk, is_low, stem)
+    if is_low:
+        # a Low model needs its own High model (it binds textures into its TEX): the fallback goes in with it
+        return Pair(chunk, named or fallback, path, path, stem)
+    # a High model without a Low named like it keeps the slot's Low model when it fits (--low-fallback)
+    return Pair(chunk, path, named, path, stem, low_fallback=fallback)
 
 
 @dataclass(frozen=True)
@@ -636,6 +653,8 @@ class Plan:
         if self.pair is not None:
             out['source'] = _hex(self.pair.source)
             out['files'] = {'high': self.pair.high, 'low': self.pair.low, 'picked': self.pair.picked}
+            if self.pair.low_fallback:
+                out['files']['low_fallback'] = self.pair.low_fallback
         if self.gear is not None:
             out['gear'] = dict(self.gear)
         if self.anim is not None:
@@ -659,6 +678,11 @@ def _entry(config: dict, key: str, cid: int) -> dict | None:
     return None
 
 
+def _spare_icon_entry(config: dict, cid: int) -> dict | None:
+    """The entry that holds a spare row's portraits: its ``wheels`` entry, else its ``spare_icons`` one."""
+    return _entry(config, 'wheels', cid) or _entry(config, icons.SPARE_KEY, cid)
+
+
 def _square_config(config: dict, cid: int) -> tuple[int, list | dict] | None:
     for k, sq in enumerate((config.get('grid') or {}).get('squares') or []):
         members = sq.get('members') if isinstance(sq, dict) else sq
@@ -677,9 +701,10 @@ def _set_icon(config: dict, cid: int, icon: dict) -> str | None:
         entry['icon'] = dict(icon, **({'like': like} if like is not None else {}))
         return None
     if cid in icons.SPARE_DONORS:
-        entry = _entry(config, 'wheels', cid)
-        if entry is None:
-            return f'{_hex(cid)} is not on a wheel'
+        entry = _spare_icon_entry(config, cid)
+        if entry is None:                          # off the wheels (e.g. a Gecko code shows it): portraits only
+            entry = {'id': _hex(cid)}
+            config.setdefault(icons.SPARE_KEY, []).append(entry)
         like = (entry.get('icon') or {}).get('like')
         entry['icon'] = dict(icon, **({'like': like} if like is not None else {}))
         return None
@@ -694,10 +719,11 @@ def _set_icon(config: dict, cid: int, icon: dict) -> str | None:
     return f'{_hex(cid)} has no portrait records of its own'
 
 
-def _prepare(plan: Plan, state_file: str, files: list[str]) -> None:
-    """The chain's first commands: validate ``files`` (when any), then rebuild when the config changed."""
+def _prepare(plan: Plan, state_file: str, files: list[str], extra: tuple = ()) -> None:
+    """The chain's first commands: validate ``files`` (when any; ``extra``: the patch's ``--low-fallback FILE``),
+    then rebuild when the config changed."""
     if files:
-        plan.commands.append(('--patch', *files, '--target-id', _hex(plan.target), '--validate-only'))
+        plan.commands.append(('--patch', *files, '--target-id', _hex(plan.target), '--validate-only') + extra)
     if plan.config is not None:
         plan.commands.append(('--roster', '--state', state_file))
 
@@ -726,7 +752,8 @@ def plan_patch(st: dict, config: dict, cid: int, pair: Pair, env: Env, state_fil
         if UntanglePolicy.is_split_dir(pair.chunk):
             raise PlanError(f'{name} carries {what}, which only the in-place patcher applies, but an unused '
                             'character\'s models are patched by Hammerspace only. Export it again without them.')
-    as_low = pair.low is None and not inplace
+    as_low = pair.low is None and pair.low_fallback is None and not inplace
+    fallback = pair.low_fallback if pair.high and pair.low is None and not inplace else None
     if inplace and pair.low is None:
         plan.warnings.append(f'{os.path.basename(pair.high)} has no Low partner beside it: {target_name} keeps the '
                              'Low model it has')
@@ -794,7 +821,7 @@ def plan_patch(st: dict, config: dict, cid: int, pair: Pair, env: Env, state_fil
         target_dir = cid + ids.MODEL_DIR_BASE
         if target_dir != pair.chunk:
             roles = [HIGH_FILE] if pair.high else []
-            roles += [LOW_FILE] if pair.low else []
+            roles += [LOW_FILE] if pair.low or fallback else []
             for role in roles:
                 errors, warnings = env.skeleton((pair.chunk, role), (target_dir, role))
                 if errors:
@@ -811,6 +838,10 @@ def plan_patch(st: dict, config: dict, cid: int, pair: Pair, env: Env, state_fil
         plan.warnings.append(f'{os.path.basename(pair.high)} has no Low partner beside it: it is used as the '
                              'Low model too, so the slot loads it twice on the field (counts twice against '
                              'the memory budget)')
+    if fallback:
+        plan.notes.append(f'{os.path.basename(pair.high)} has no Low model named like it: {target_name} keeps its '
+                          'current Low model if that fits the new High model (same character, skeleton, textures); '
+                          f'otherwise {os.path.basename(fallback)} becomes the Low model (warned)')
     if cid >= ids.FIRST_NEW and not portraits_staged and env.shows_open_slot_portraits(char):
         found = env.model_icons(pair.high or pair.low)
         why = found.problem or _set_icon(new, cid, {'model': found.home})
@@ -837,8 +868,9 @@ def plan_patch(st: dict, config: dict, cid: int, pair: Pair, env: Env, state_fil
         plan.commands.append(('--patch', *files))
         plan.notes.append(f'in-place patch ({", ".join(sorted(set(inplace.values())))}): no build check first')
     else:
-        _prepare(plan, state_file, files)
-        plan.commands.append(('--patch', *files, '--target-id', _hex(cid)) + (('--as-low',) if as_low else ()))
+        extra = ('--as-low',) if as_low else ('--low-fallback', fallback) if fallback else ()
+        _prepare(plan, state_file, files, extra if fallback else ())
+        plan.commands.append(('--patch', *files, '--target-id', _hex(cid)) + extra)
     plan.commands.append(('--roster-state',))
     plan.notes.insert(0, f'{" + ".join(os.path.basename(f) for f in files)} -> {target_name}'
                          + (' (High model as the Low model too)' if as_low else ''))
@@ -905,7 +937,7 @@ def plan_clear(st: dict, config: dict, cid: int, state_file: str, env: Env | Non
                 del new[icons.STOCK_KEY]
             plan.notes.append(f'{target_name}: its stock portraits come back')
             plan.effects['portrait_note'] = 'stock portraits come back'
-        entry = _entry(new, 'wheels', cid) if cid in icons.SPARE_DONORS else None
+        entry = _spare_icon_entry(new, cid) if cid in icons.SPARE_DONORS else None
         if entry is not None and (entry.get('icon') or {}).get(ALT_VIEW) is not None:
             del entry['icon'][ALT_VIEW]            # a spare row never had one: it mirrors its side portrait again
             plan.notes.append(f'{target_name}: its alternate side portrait is dropped (the side one is mirrored)')
@@ -1506,7 +1538,7 @@ def _icon_entry(config: dict, cid: int) -> dict | None:
     if cid >= ids.FIRST_NEW:
         return _entry(config, 'ids', cid)
     if cid in icons.SPARE_DONORS:
-        return _entry(config, 'wheels', cid)
+        return _spare_icon_entry(config, cid)
     if cid < icons.STOCK_ICON_END:
         return _entry(config, icons.STOCK_KEY, cid)
     return None

@@ -663,9 +663,8 @@ def _resolve_export_texture_context(sluggie_path, model, with_owner=False):
         owner_path = ModelCheckCore.pick_partner(list(owners), sluggie_path)
         if owner_path is None and owners:
             raise ValueError(
-                f"Low-poly model '{folder_name}': the main model folder '{sibling_name}' holds several "
-                f".sluggie files ({', '.join(os.path.basename(p) for p in owners)}) and none is named "
-                "like this one or after its folder; rename the one to pair with"
+                f"Low model '{folder_name}': several .sluggie files in '{sibling_name}' "
+                f"({', '.join(os.path.basename(p) for p in owners)}), none matches. Rename one to match."
             )
         if owner_path is not None:
             owner_model = owners[owner_path]

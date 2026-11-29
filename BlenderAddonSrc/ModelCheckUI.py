@@ -273,10 +273,7 @@ class SLUGGIES_OT_check_action(bpy.types.Operator):
 # column says what to do instead.
 HINTS = {
     "export_high": ("Export high model to update", 'EXPORT',
-                    "A Low model never stores textures of its own: it shows its High model's textures by "
-                    "their index in the High model's .sluggie, as last exported. A texture added on the "
-                    "High model becomes known to the Low model only once the High model is exported; "
-                    "exporting the Low model alone cannot add it"),
+                    "Low shows High's textures by index, as last exported. Export High first to add one"),
 }
 
 

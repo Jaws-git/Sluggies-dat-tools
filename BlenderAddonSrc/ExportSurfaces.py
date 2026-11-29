@@ -117,10 +117,8 @@ def _encode_face_surface_assignment(obj, display_states, surf_mat, use_compressi
             src_name = display_states[src_ds].get("SurfaceId") or f"ds{src_ds}"
             dst_name = display_states[dst_ds].get("SurfaceId") or f"ds{dst_ds}"
             raise ValueError(
-                f"{obj.name}: face {poly_index} cannot move from surface "
-                f"'{src_name}' (shader mode {effective_mode[src_ds]}) to "
-                f"surface '{dst_name}' (shader mode {effective_mode[dst_ds]}); "
-                "only identical effective Type-7 shader reassignment is supported"
+                f"{obj.name}: face {poly_index} can't move '{src_name}' → '{dst_name}' "
+                f"(shader modes differ: {effective_mode[src_ds]} / {effective_mode[dst_ds]})"
             )
 
     raw = struct.pack(f'>{n_faces}H', *current_ds_idx)

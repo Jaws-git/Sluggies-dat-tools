@@ -309,8 +309,7 @@ class BlenderMaterialMetadataTests(unittest.TestCase):
         # Reported at ERROR level: the export completes but the user's normal
         # edits are silently absent from it unless this is made loud.
         self.assertEqual(len(errors), 1)
-        self.assertIn('3 donor loops, 6 mesh loops', errors[0])
-        self.assertIn('DROPPED', errors[0])
+        self.assertIn('normal edits not exported', errors[0])
 
     def test_type1_surface_exposes_raw_shader_mode(self):
         material = _FakeMaterial()
@@ -410,7 +409,7 @@ class BlenderMaterialMetadataTests(unittest.TestCase):
             ]),
         )
 
-        with self.assertRaisesRegex(ValueError, 'only identical effective Type-7'):
+        with self.assertRaisesRegex(ValueError, 'shader modes differ'):
             encode(obj, display_states, {}, False, [])
 
 

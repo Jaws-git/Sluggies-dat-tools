@@ -84,8 +84,11 @@ def pick_partner(candidates, own_path):
     with the same :func:`variant_key`, else the exported file, else the only candidate; None when that leaves
     several."""
     candidates = list(candidates)
+    return named_partner(candidates, own_path) or prefer_exported(candidates)
+
+
+def named_partner(candidates, own_path):
+    """The one candidate with the same :func:`variant_key` as ``own_path``, else None."""
     key = variant_key(own_path)
     named = [c for c in candidates if variant_key(c) == key]
-    if len(named) == 1:
-        return named[0]
-    return prefer_exported(candidates)
+    return named[0] if len(named) == 1 else None

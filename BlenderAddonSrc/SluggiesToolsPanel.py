@@ -167,11 +167,8 @@ class SLUGGIES_OT_clear_sluggies_props(bpy.types.Operator):
     """Turn the selected meshes back into plain meshes"""
     bl_idname = "sluggies.clear_sluggies_props"
     bl_label = "Clear All Sluggies Properties"
-    bl_description = ("Remove every Sluggies custom property from the selected meshes (the link to an "
-                      "imported submesh, a custom submesh's identity, the backup mark) and switch their "
-                      "ball collision off, so they are plain meshes again: Join or Replace Meshes and "
-                      "Make into Submesh take them like any other mesh. Materials, vertex groups, "
-                      "parent and modifiers stay as they are")
+    bl_description = ("Make selected meshes plain: remove Sluggies properties and ball collision. "
+                      "Materials, groups, parent, modifiers kept")
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
@@ -189,9 +186,8 @@ class SLUGGIES_OT_clear_sluggies_props(bpy.types.Operator):
         shown = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
         return context.window_manager.invoke_confirm(
             self, event, title="Clear all Sluggies properties?",
-            message=(f"{shown}: the Sluggies custom properties are removed and ball collision is "
-                     "switched off. The mesh is no longer an imported or custom submesh and is not "
-                     "exported until it is made part of a model again."),
+            message=(f"{shown}: remove Sluggies properties and collision? "
+                     "Not exported until part of a model again."),
             confirm_text="OK", icon='WARNING')
 
     def execute(self, context):

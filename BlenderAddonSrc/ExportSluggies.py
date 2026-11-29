@@ -205,11 +205,10 @@ def _reports_unexpected_errors(execute):
             return execute(self, context)
         except Exception as exc:  # noqa: BLE001 - the last line of defence of the whole export
             traceback.print_exc()
-            state = ("The .sluggie file was already written; check it before patching."
-                     if self._wrote_file else "Nothing was written.")
+            state = (".sluggie already written; check before patching."
+                     if self._wrote_file else "Nothing written.")
             self.report({"ERROR"},
-                f"Export failed with an unexpected error ({type(exc).__name__}: {exc}). {state} "
-                "The full traceback is in the system console (Window > Toggle System Console).")
+                f"Export failed ({type(exc).__name__}: {exc}). {state} Traceback in console.")
             return {"CANCELLED"}
     return guarded
 
@@ -229,32 +228,23 @@ class SLUGGIES_OT_export(bpy.types.Operator, ExportHelper):
     exclude_unselected: BoolProperty(  # type: ignore[valid-type]
         name="Exclude all unselected meshes",
         description=(
-            "The patched model keeps only the meshes this export writes: every original mesh "
-            "that is not selected is left out of the game (not drawn), and its earlier edits "
-            "are dropped. The main body always stays; stadiums keep every mesh. With only the "
-            "armature selected, all its visible meshes count as selected. Off: unselected "
-            "meshes keep their original or earlier exported state"
+            "Game keeps only exported meshes; unselected originals are removed (body and "
+            "stadium meshes stay). Armature only = all visible. Off: unselected keep their state"
         ),
         default=True,
     )
     use_custom_normals: BoolProperty(  # type: ignore[valid-type]
         name="Overwrite Normals",
         description=(
-            "Overwrite both interleaved vertex-buffer normals (CompCount>=6) "
-            "and standalone NormalBuffer arrays with Blender's current normals. "
-            "Leave off to keep the original normal values unchanged."
+            "Export Blender's current normals. Off: original normals kept"
         ),
         default=False,
     )
     reimport_textures: BoolProperty(  # type: ignore[valid-type]
         name="Reimport textures from tex folder",
         description=(
-            "When patching, replace the model's original textures in "
-            "dt_na.dat with the edited PNGs from the model's tex/ folder. "
-            "A PNG whose size changed makes the export use Hammerspace, "
-            "which rebuilds the TEX section. New textures (new PNGs on "
-            "materials, custom submeshes and new materials) are always "
-            "added, with or without this option."
+            "Write edited tex/ PNGs over the originals. Changed size → "
+            "Hammerspace. New textures are always added"
         ),
         default=False,
     )
@@ -551,15 +541,13 @@ class SLUGGIES_OT_export(bpy.types.Operator, ExportHelper):
         # Names the High file a Low export paired with, so a wrong pairing
         # (file names that don't match) shows in the error.
         paired_main_model = (
-            f"paired main model ({os.path.basename(texture_owner_path)})"
-            if texture_owner_path else "paired main model"
+            os.path.basename(texture_owner_path) if texture_owner_path else "the High model"
         )
 
         if additions and not owns_texture_section:
             raise ExportCancelled(
-                f"Low-poly model textures are owned by the {paired_main_model}. A low-poly "
-                "material can only show one of the main model's textures (see Manage "
-                "texture slots); add new PNGs on the main model and export it first: "
+                f"Low uses {paired_main_model}'s textures (Manage texture slots). "
+                "Add PNGs on High, export High: "
                 f"{', '.join(addition['TextureFileName'] for addition in additions)}",
             )
 
@@ -637,8 +625,7 @@ class SLUGGIES_OT_export(bpy.types.Operator, ExportHelper):
             run.custom_additions = custom_additions
             if custom_additions and not run.owns_texture_section:
                 raise ValueError(
-                    f"Low-poly model textures are owned by the {run.paired_main_model}; "
-                    "a custom submesh on it can only use an existing texture: "
+                    f"Low uses {run.paired_main_model}'s textures; custom submesh needs an existing one: "
                     + ", ".join(obj.name for obj in custom_submesh_candidates)
                 )
             for obj, material in zip(custom_submesh_candidates, primary_materials):
@@ -692,8 +679,8 @@ class SLUGGIES_OT_export(bpy.types.Operator, ExportHelper):
                 new_names = ", ".join(mat.name for mat, _index in new_surface_entries)
                 if run.new_surface_additions and not run.owns_texture_section:
                     raise ValueError(
-                        f"Low-poly model textures are owned by the {run.paired_main_model}; a new "
-                        f"material on it can only use an existing texture: {new_names}"
+                        f"Low uses {run.paired_main_model}'s textures; new material needs an "
+                        f"existing one: {new_names}"
                     )
         except ValueError as exc:
             raise ExportCancelled(str(exc)) from exc
@@ -874,14 +861,12 @@ class SLUGGIES_OT_export(bpy.types.Operator, ExportHelper):
                 donor_loops = len(_to_bytes(
                     normal_buffer.get("NormalFacesData") or b""
                 )) // 2
+                print(f"Sluggies: {obj.name}: normal records (CompCount "
+                      f"{normal_buffer.get('NormalBufferCompCount')}) lost their donor "
+                      f"mapping ({donor_loops} donor loops)")
                 errors.append(
-                    f"{obj.name}: standalone normal overwrite DROPPED — "
-                    f"extended normal records (CompCount "
-                    f"{normal_buffer.get('NormalBufferCompCount')}) could not "
-                    f"preserve their donor mapping ({donor_loops} donor loops). "
-                    f"The donor normals were kept; your normal edits are NOT "
-                    f"in this export. Keep the original topology or turn "
-                    f"Overwrite Normals off."
+                    f"{obj.name}: normal edits not exported (topology changed). "
+                    "Keep topology or turn Overwrite Normals off."
                 )
             normal_buffer.pop("NormalBufferDataEdited", None)
             normal_buffer.pop("NormalFacesDataEdited", None)
@@ -1067,11 +1052,8 @@ class SLUGGIES_OT_export(bpy.types.Operator, ExportHelper):
         if face_sid_changed:
             if not ENABLE_MATERIAL_REASSIGNMENT_EXPORT:
                 raise ExportCancelled(
-                    f"{obj.name}: material reassignment is currently disabled. "
-                    "Dolphin testing found unresolved runtime corruption even "
-                    "for complete moves between compatible donor surfaces. "
-                    "Restore every face to its originally imported material "
-                    "before exporting."
+                    f"{obj.name}: material reassignment disabled (breaks in game). "
+                    "Restore original faces."
                 )
             target_submesh["FaceSurfaceIdsEdited"] = face_sid_data
             if not run.use_hammerspace:
@@ -1198,7 +1180,7 @@ class SLUGGIES_OT_export(bpy.types.Operator, ExportHelper):
                                  + ", ".join(obj.name for obj in run.invisible_objects))
             else:
                 infos.append("Stadium collision: no collision object selected; "
-                             "the patcher restores the stadium's vanilla collision")
+                             "the patcher restores the original collision")
         else:
             model.pop(StadiumCollisionExport.FIELD, None)
 

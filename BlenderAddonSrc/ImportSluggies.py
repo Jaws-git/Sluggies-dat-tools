@@ -105,9 +105,8 @@ def _undoes_failed_import(execute):
                 pass
             removed = _remove_datablocks_added_since(before)
             self.report({"ERROR"},
-                f"Import failed ({type(exc).__name__}: {exc}): {os.path.basename(self.filepath)} is damaged "
-                f"or not a model file. The {removed} object(s) and data blocks it had built were removed "
-                "again; the full traceback is in the system console.")
+                f"Import failed: {os.path.basename(self.filepath)} damaged or not a model "
+                f"({type(exc).__name__}: {exc}). Partial import removed ({removed} items).")
             return {"CANCELLED"}
     return guarded
 
@@ -122,10 +121,7 @@ class SLUGGIES_OT_import(bpy.types.Operator, ImportHelper):
     filter_glob: StringProperty(default="*.sluggie", options={"HIDDEN"}) # type: ignore[valid-type]
     reorient_bones: BoolProperty(  # type: ignore[valid-type]
         name="Reorient Bones",
-        description=("Aim each bone at its child, or the average of several children "
-                     "(leaf bones continue their parent) "
-                     "for a readable skeleton. Off: bones keep the game's own rest "
-                     "orientation. Only changes how the skeleton looks in Blender"),
+        description="Point bones at their children for a readable skeleton. Display only",
         default=True,
     )
 

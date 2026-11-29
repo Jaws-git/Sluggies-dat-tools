@@ -32,9 +32,7 @@ class SLUGGIES_OT_export_high_low(bpy.types.Operator):
 
     name: StringProperty(  # type: ignore[valid-type]
         name="Name",
-        description=("File name of the High model's .sluggie (without .sluggie); the Low model's is its "
-                     "offset, L_ and this name without its offset. An existing name is overwritten, a "
-                     "new one is created next to the current files"),
+        description="High .sluggie name (no extension); Low gets L_ + name. Existing files overwritten",
     )
     use_custom_normals: BoolProperty(  # type: ignore[valid-type]
         name="Overwrite Normals",

@@ -6,9 +6,18 @@ Config: an optional ``icon`` on a ``wheels`` entry (spare rows 0x47-0x4C) or an
     {"id": "0x47", "wheel": "0x06", "icon": {"side": "black_yoshi_side.png",
                                              "front": "black_yoshi_front.png"}}
 
-and ``stock_icons`` entries for stock characters with own keys (0x00-0x46)::
+``stock_icons`` entries for stock characters with own keys (0x00-0x46)::
 
     "stock_icons": [{"id": "0x0E", "icon": {"model": "2_Output_Assets/32 Toad/<offset>_toad.gpl"}}]
+
+and ``spare_icons`` entries for spare rows that are not on a wheel (no
+``wheels`` entry; e.g. shown by a Gecko code instead)::
+
+    "spare_icons": [{"id": "0x47", "icon": {"side": "black_yoshi_side.png", "front": "black_yoshi_front.png"}}]
+
+A ``spare_icons`` entry adds the same keys a ``wheels`` entry's icon does, and
+nothing else: the spare row's selector row, ``hasmodel`` byte and wheels stay
+as the ``wheels`` step leaves them.
 
 The PNGs live in ``1_Input/_Icons`` and are fitted into 48x51 (``fit``:
 contain, cover or strict; default contain; ``icon_art``). In place of
@@ -123,6 +132,8 @@ KEPT_BLOCKS_EXT = '.cmpr'                      # a portrait's kept CMPR cell blo
 SPARE_DONORS = {0x47: 0x04, 0x48: 0x00, 0x49: 0x01, 0x4A: 0x02, 0x4B: 0x03, 0x4C: 0x05}
 STOCK_ICON_END = 0x47                          # stock IDs below own keys in all three tables (spare rows: ``wheels``)
 STOCK_KEY = 'stock_icons'                      # config: stock characters' replaced portraits
+SPARE_KEY = 'spare_icons'                      # config: portraits of spare rows that have no ``wheels`` entry
+ICON_KEYS = ('wheels', SPARE_KEY, 'ids', STOCK_KEY)   # the config lists whose entries carry an ``icon``, in bank order
 ALT_VIEW = 'side_alt'                          # config / icon folder: the side portrait facing the other way
 VIEWS = ('side', 'front', ALT_VIEW)            # the config's icon keys (``side_alt`` optional)
 SIDE_FLAG_OFFSET, SIDE_MIRROR_BIT = 0x26, 0x80  # side record: the mirror bit (0x82 mirrors the cell, 0x02 draws it)
@@ -200,18 +211,23 @@ def _icon_paths(where: str, icon: dict, icon_dir: str, check_files: bool) -> dic
 
 
 def parse_icons(config: dict, icon_dir: str | None = None, check_files: bool = True) -> list[IconEntry]:
-    """Icon entries in config order: ``wheels`` entries first, then ``ids``, then ``stock_icons`` entries."""
+    """Icon entries in config order: ``wheels`` entries first, then ``spare_icons``, ``ids`` and ``stock_icons``
+    entries (``ICON_KEYS``)."""
     icon_dir = ICON_DIR if icon_dir is None else icon_dir
     out = []
     new_ids = {c.id: c for c in ids.parse_ids(config)} if config.get('ids') else {}
-    if not isinstance(config.get(STOCK_KEY) or [], list):
-        raise IconConfigError(f'"{STOCK_KEY}" must be a list of {{"id", "icon"}} entries')
-    listed = []
-    for key in ('wheels', 'ids', STOCK_KEY):
+    for key in (STOCK_KEY, SPARE_KEY):
+        if not isinstance(config.get(key) or [], list):
+            raise IconConfigError(f'"{key}" must be a list of {{"id", "icon"}} entries')
+    for key in ICON_KEYS:
         if not isinstance(config.get(key) or [], list):
             raise IconConfigError(f'"{key}" must be a list of entries')
+    on_wheels = {ids._number(e.get('id'), 'wheels.id') for e in config.get('wheels') or []
+                 if isinstance(e, dict) and e.get('id') is not None}
+    listed = []
+    for key in ICON_KEYS:
         for n, entry in enumerate(config.get(key) or []):
-            if key == STOCK_KEY and (not isinstance(entry, dict) or entry.get('icon') is None):
+            if key in (STOCK_KEY, SPARE_KEY) and (not isinstance(entry, dict) or entry.get('icon') is None):
                 raise IconConfigError(f'{key}[{n}] needs an "id" and an "icon"')
             if not isinstance(entry, dict):
                 raise IconConfigError(f'{key}[{n}] must be an object, not {entry!r}')
@@ -221,15 +237,17 @@ def parse_icons(config: dict, icon_dir: str | None = None, check_files: bool = T
         icon = entry['icon']
         if not isinstance(icon, dict):
             raise IconConfigError(f'{where}.icon must be an object with "side" and "front" (or "model")')
-        if key == 'wheels':
+        if key in ('wheels', SPARE_KEY):
             cid = ids._number(entry.get('id'), f'{where}.id')
             if cid not in SPARE_DONORS:
                 raise IconConfigError(f'{where}: 0x{cid:02X} is not a spare row')
+            if key == SPARE_KEY and cid in on_wheels:
+                raise IconConfigError(f'{where}: 0x{cid:02X} has a "wheels" entry: give that entry the icon')
             default_like = SPARE_DONORS[cid]
         elif key == STOCK_KEY:
             cid = ids._number(entry.get('id'), f'{where}.id')
             if not 0 <= cid < STOCK_ICON_END:
-                hint = ' (a spare row: give its "wheels" entry the icon)' if cid in SPARE_DONORS else ''
+                hint = ' (a spare row: give its "wheels" or "spare_icons" entry the icon)' if cid in SPARE_DONORS else ''
                 raise IconConfigError(f'{where}: 0x{cid:02X} is not a stock character with own portraits '
                                       f'(0x00-0x{STOCK_ICON_END - 1:02X}){hint}')
             if icon.get('like') is not None:

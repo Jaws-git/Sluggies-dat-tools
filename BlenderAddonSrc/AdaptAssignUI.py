@@ -315,18 +315,15 @@ class SLUGGIES_OT_adapt_armature(bpy.types.Operator):
     )  # type: ignore[valid-type]
     align: BoolProperty(  # type: ignore[valid-type]
         name="Align and scale to target armature",
-        description=("Before parenting, turn, scale (evenly) and move the meshes together so they stand on "
-                     "the armature: upright, facing its front, head at its model's height. Up and front are "
-                     "read from the old rig's names (head, feet, eyes, ...) where it has them. Previewed "
-                     "while the dialog is open"),
+        description=("Before parenting: turn, scale and move meshes onto the armature (upright, facing "
+                     "front, head height). Live preview"),
         default=False,
         update=_update_assign_preview,
     )
     align_only: BoolProperty(  # type: ignore[valid-type]
         name="Align and scale only - no reassignment",
-        description=("Only turn, scale and move the meshes onto the armature; they stay on their old rig, "
-                     "which moves along with them, and keep its pose. Nothing is parented and no Armature "
-                     "modifier changes"),
+        description=("Only fit the meshes onto the armature; they stay on their old rig (moved along). "
+                     "No parenting, modifiers unchanged"),
         default=False,
         update=_update_assign_preview,
     )

@@ -32,7 +32,9 @@ only truth; nothing is remembered between runs.
   decoded from the page plus the cell's CMPR blocks (``<name>.cmpr`` beside
   it). The icons step keeps those blocks for a PNG that still matches them,
   so an unchanged portrait keeps its bytes (wimgt's decode -> encode drifts);
-  a replaced PNG is encoded afresh. A stock character whose own keys point
+  a replaced PNG is encoded afresh. A spare row with own art but no
+  ``wheels`` entry (not on a wheel) becomes a ``spare_icons`` entry, so a
+  rebuild keeps its portraits. A stock character whose own keys point
   at packed cells becomes a ``stock_icons`` entry (no ``like``: its records
   keep their own data). An entry whose normal_a key points at an alternate
   side cell (the rows after the side and front ones) gets ``side_alt`` too.
@@ -385,6 +387,7 @@ def derive(image: dolfile.DolImage, dat, sound=None) -> Derived:
     # portraits, in the bank's order
     rank = {}
     stock_entries: dict[int, dict] = {}
+    spare_icon_entries: dict[int, dict] = {}
     portraits, records, stock = own_portraits(image, dat)
     for i, p in enumerate(portraits):
         cid = p['id']
@@ -398,6 +401,8 @@ def derive(image: dolfile.DolImage, dat, sound=None) -> Derived:
             rank[cid] = i
             continue
         entry = id_entries.get(cid) or spare_entries.get(cid)
+        if entry is None and cid in icons.SPARE_DONORS:     # a spare row off the wheels (e.g. a Gecko code shows it)
+            entry = spare_icon_entries[cid] = {'id': _hex(cid)}
         if entry is None:
             out.warnings.append(f'{_hex(cid)} has own portraits but no ids/wheels entry: portraits dropped')
             continue
@@ -427,6 +432,8 @@ def derive(image: dolfile.DolImage, dat, sound=None) -> Derived:
             out.warnings.append('the manifest has a grid, but the DOL\'s grid is stock: grid dropped')
     if 'wheel_order' in keys:
         config['wheel_order'] = [[_hex(c) for c in order] for _species, order in mf.get('wheel_order') or []]
+    if spare_icon_entries:
+        config[icons.SPARE_KEY] = [spare_icon_entries[c] for c in sorted(spare_icon_entries, key=lambda c: rank[c])]
     if stock_entries:
         config[icons.STOCK_KEY] = [stock_entries[c] for c in sorted(stock_entries, key=lambda c: rank[c])]
     if stock_names:

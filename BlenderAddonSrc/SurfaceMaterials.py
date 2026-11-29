@@ -84,9 +84,8 @@ def _set_surface_material_metadata(mat, ds_entry):
         mat["SpecularStrength"] = specular_strength
         mat.id_properties_ui("SpecularStrength").update(
             min=0, max=255, soft_min=0, soft_max=255,
-            description="Specular highlight intensity (0-255, linear TEV multiplier). "
-            "Confirmed in-game for 'Spec'/'LhSp'/'RhSp' shader modes. "
-            "Edit via the 'Manage Materials' panel button.")
+            description="Specular highlight strength (0-255) for 'Spec'/'LhSp'/'RhSp'. "
+            "Edit via Manage Materials")
 
 
 @lru_cache(maxsize=None)

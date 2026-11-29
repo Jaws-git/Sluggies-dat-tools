@@ -40,7 +40,7 @@ SURFACE_TYPES = (
      "Type 3, A batted ball that touches it is a home run, wherever it is"),
     ('GROUND', 1, "Ground (grass)", "Type 1, grass and general field ground"),
     ('DIRT', 6, "Infield dirt", "Type 6, infield dirt and mound"),
-    ('WALL', 5, "Wall (type 5)", "Type 5, Fence type of Peach, Wario and Luigi stadiums (untested)"),
+    ('WALL', 5, "Wall (type 5)", "Type 5, fence type of Peach, Wario and Luigi stadiums"),
     ('FOUL_POLE', 4, "Foul pole", "Type 4, the foul poles"),
     ('CUSTOM', None, "Custom number", "Any surface type number 1-127"),
 )
@@ -135,6 +135,5 @@ def invisible_model_mesh_error(object_names):
     hiding an original stadium mesh would need a patcher change."""
     if not object_names:
         return ''
-    return (f"{', '.join(object_names)}: 'Make invisible' works only on new submeshes and plain "
-            "meshes, not on the stadium's original meshes. Untick it, or use a copy of the "
-            "mesh (a plain mesh) as the invisible collider.")
+    return (f"{', '.join(object_names)}: 'Make invisible' only on new or plain meshes. "
+            "Untick, or use a plain copy.")

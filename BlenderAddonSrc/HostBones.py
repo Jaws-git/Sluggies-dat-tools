@@ -538,10 +538,8 @@ def hand_made_bone_error(names: Iterable[str]) -> Optional[str]:
         return None
     shown = ", ".join(names[:5]) + (f" (and {len(names) - 5} more)" if len(names) > 5 else "")
     return (
-        f"{shown}: made with Blender's own bone tools, so the model does not know "
-        f"{'it' if len(names) == 1 else 'them'} yet. Click 'Renumber Added Bones' in the Sluggies "
-        "sidebar to take them into the model as added bones (or untick Deform on a helper bone "
-        "that should stay out of the game), then export again."
+        f"{shown}: made with Blender bone tools, not in the model. "
+        "Run Renumber Added Bones (or untick Deform)."
     )
 
 
@@ -552,7 +550,5 @@ def added_bone_name_error(renames: Dict[str, str]) -> Optional[str]:
     shown = ", ".join(f"{old} exports as {new}" for old, new in sorted(renames.items())[:5])
     more = f" (and {len(renames) - 5} more)" if len(renames) > 5 else ""
     return (
-        f"Added bone names don't match their exported ids ({shown}{more}), usually "
-        "because an added bone was deleted. Click 'Renumber Added Bones' in the "
-        "Sluggies sidebar, then export again."
+        f"Added bone names ≠ export ids ({shown}{more}). Run Renumber Added Bones, re-export."
     )

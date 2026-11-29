@@ -625,11 +625,9 @@ class PositionRangeTests(unittest.TestCase):
         message = str(caught.exception)
         self.assertIn('Hat', message)
         self.assertIn('vertex 12', message)  # Blender index of the worst overshoot
-        self.assertIn('(0.0000, -30.0000, 1.0000)', message)
-        self.assertIn(f'{math.sqrt(901):.4f} units from host bone 42', message)
+        self.assertIn(f'{math.sqrt(901):.2f} units from bone 42', message)
         self.assertIn('-16..15.9995', message)
-        self.assertIn('closer to its host bone', message)
-        self.assertIn('host bone nearer', message)
+        self.assertIn('nearer bone', message)
 
     def test_non_finite_position_is_worst(self):
         geometry = _positions_geometry([(100.0, 0.0, 0.0), (math.nan, 0.0, 0.0)])
@@ -685,7 +683,7 @@ class AdaptivePositionFormatTests(unittest.TestCase):
         message = str(caught.exception)
         self.assertIn('Gesso', message)
         self.assertIn('vertex 5', message)
-        self.assertIn('host bone 3', message)
+        self.assertIn('from bone 3', message)
         self.assertIn('QuantizeInfo 48', message)
         self.assertIn('widest position format', message)
 
@@ -911,7 +909,7 @@ class LoopAttributeTests(unittest.TestCase):
         )
         self.assertEqual(cse.FieldCodec.decode_field(entry['ColorChannelData']), bytes.fromhex('f00f' 'ffff'))
         self.assertEqual(len(infos), 1)
-        self.assertIn('18 face corner(s)', infos[0])
+        self.assertIn('18 corner(s)', infos[0])
 
     def test_fill_unset_colors(self):
         self.assertTrue(cse.is_unset_color((0.0, 0.0, 0.0, 0.0)))
@@ -1074,7 +1072,7 @@ class ExportedEntryBuildsTests(unittest.TestCase):
         for got, want in zip(decoded, (-0.1, 0.1, 199.9, 200.1)):
             self.assertLessEqual(abs(got - want), 0.5 / divisor)
         self.assertEqual(len(warnings), 1)
-        self.assertIn('QuantizeInfo 55', warnings[0])
+        self.assertIn('16x coarser', warnings[0])
         self.assertIn('CustomSubmesh_1', warnings[0])
 
     def test_a_near_submesh_warns_about_nothing(self):

@@ -337,6 +337,58 @@ def lod_partner_warnings(
     return warnings
 
 
+def low_fit_problems(high_block: bytes, low_block: bytes | None, vanilla_bone_count: int | None = None) -> list[str]:
+    """Why the Low model ``low_block`` (a slot's current one) cannot stay under the incoming High model
+    ``high_block``; empty when it fits. All 66 vanilla pairs share bone count and parent chain, and their Low binds
+    stay inside the High TEX, so the check asks the same of the pair after the write:
+
+    - the Low model is an ``L_`` model of the same character (same geo-name stem);
+    - no bone removed: the Low model has no more bones than the High model;
+    - no bone re-parented among the bones both have (ids shift when a bone is removed in the middle); added bones
+      (ids from ``vanilla_bone_count`` on) only warn, ``lod_partner_warnings``: the game poses the Low model from
+      the High skeleton;
+    - no Low geometry or skin on a bone past the High skeleton (crashes on load, ``lod_partner_errors``);
+    - no Low texture bind past the High TEX (``LodTextureSync.low_bind_range_errors``).
+    Bones the High model adds are fine (Dolphin-verified 2026-09-18)."""
+    import LodTextureSync  # it imports this module
+
+    high = act_summary(high_block)
+    if high is None:
+        return ['the new High model has no readable ACT section']
+    low = act_summary(low_block) if low_block else None
+    if low is None:
+        return ['the slot has no readable Low model']
+    if not low.is_low_poly:
+        return [f"the slot's Low model {low.geo_name} is not a Low (L_) model"]
+    if low.stem != high.stem:
+        return [f"the slot's Low model {low.geo_name} is not {high.geo_name}'s Low partner"]
+    problems = []
+    if low.bone_count > high.bone_count:
+        problems.append(f'{low.geo_name} has {low.bone_count} bones, the new {high.geo_name} only '
+                        f'{high.bone_count} (bones removed)')
+    shared = min(low.bone_count, high.bone_count)
+    if vanilla_bone_count is not None:
+        shared = min(shared, vanilla_bone_count)
+    parents = [b for b in range(shared) if high.parents.get(b) != low.parents.get(b)]
+    if parents:
+        shown = ', '.join(f'bone {b} (parent {low.parents.get(b)} vs {high.parents.get(b)})' for b in parents[:3])
+        problems.append(f'the parent chains differ: {shown}' + (f' and {len(parents) - 3} more' if len(parents) > 3
+                                                                 else ''))
+    missing = sorted(b for b in set(low.drawn_bones) | set(low.skin_bones) if b >= high.bone_count)
+    if missing:
+        problems.append(f'{low.geo_name} draws or skins on bone(s) {", ".join(map(str, missing))}, past the new '
+                        f'{high.geo_name} skeleton (0-{high.bone_count - 1})')
+    count = LodTextureSync.texture_count(high_block)
+    if count is None:
+        problems.append(f'the new {high.geo_name} has no readable TEX section')
+    else:
+        bad = sorted({bind.texture for bind in LodTextureSync.texture_binds(low_block) if bind.texture >= count})
+        if bad:
+            problems.append(f'{low.geo_name} binds texture(s) {", ".join(map(str, bad))}, past the new '
+                            f'{high.geo_name} TEX ({count} texture(s), 0-{count - 1})')
+    return problems
+
+
 def lod_partner_unpatch_errors(chunk_number: int, file_index: int, any_stem: bool = False) -> list[str]:
     """Blocking errors for restoring this entry's vanilla model."""
     vanilla = _vanilla_block(chunk_number, file_index)

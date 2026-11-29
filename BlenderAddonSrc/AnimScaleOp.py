@@ -26,10 +26,8 @@ class SLUGGIES_OT_scale_animations(bpy.types.Operator):
     bl_idname = "sluggies.scale_animations"
     bl_label = "Scale model in all animations"
     bl_description = (
-        "Multiply the model's size in every imported animation bank by the X/Y/Z factor below "
-        "(scene axes, Z up). Keys the scale of the bones the game scales the body from (pelvis, "
-        "spine, hands, neck, head) in every action of every imported .anm group; export each group "
-        "and replace the banks afterwards. The bat does not follow: scale its mesh separately")
+        "Scale the model in all imported animations by X/Y/Z (keys pelvis, spine, hands, neck, "
+        "head). Export each group after. Bat not included")
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
@@ -123,10 +121,10 @@ class SLUGGIES_OT_scale_animations(bpy.types.Operator):
                 if prev_slot is not None:
                     arm_obj.animation_data.action_slot = prev_slot
 
-        self.report({"INFO"}, f"Scaled {len(per_bone)} bone(s) ({', '.join(per_bone)}) in {actions} "
-                              f"action(s) of {len(groups)} group(s): {keys} keyframe(s) multiplied, "
-                              f"{created} added. Export every group and replace the banks; "
-                              f"the bat needs its own mesh scale")
+        print(f"Sluggies: Scaled bones {', '.join(per_bone)} in {actions} action(s) of "
+              f"{len(groups)} group(s): {keys} keyframe(s) multiplied, {created} added")
+        self.report({"INFO"}, f"Scaled {len(per_bone)} bones, {actions} actions ({keys} keys). "
+                              "Export all groups; scale bat separately.")
         if misaligned:
             self.report({"WARNING"}, f"Non-uniform factors are a guess on {', '.join(misaligned)}: "
                                      f"the bone's axes do not line up with the scene's")

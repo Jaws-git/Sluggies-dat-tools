@@ -10,6 +10,7 @@ that calls it, not here.
 """
 
 import os
+import struct
 import sys
 from dataclasses import replace
 
@@ -345,6 +346,31 @@ def PromoteInplaceEdits(model: dict, modes: SectionModes) -> SectionModes:
     return replace(modes, gpl=gpl, skn=skn)
 
 
+LOW_DOES_NOT_FIT = 3  # --check-low-fit exit code
+
+
+def CheckLowFit(character_id: str, high_path: str, report_path: str) -> int:
+    """``--check-low-fit``: whether the slot's current Low model may stay under the High block at ``high_path``
+    (a High-only slot patch, ``patch_dispatch``). Writes ``{'low': geo name, 'problems': [...]}`` to
+    ``report_path``; returns 0 (fits), ``LOW_DOES_NOT_FIT`` or 1 (not checked, logged)."""
+    import json as _json
+    try:
+        with open(high_path, 'rb') as _file:
+            high = _file.read()
+        _cid, chunk = SlotTarget.resolve_dir(character_id)
+        low = LodPartnerGuard.read_current_block(chunk, SlotTarget.LOW_FILE)
+        problems = LodPartnerGuard.low_fit_problems(
+            high, low, LodPartnerGuard._vanilla_bone_count(chunk, SlotTarget.HIGH_FILE))
+        summary = LodPartnerGuard.act_summary(low) if low else None
+        with open(report_path, 'w', encoding='utf-8') as _file:
+            _json.dump({'low': summary.geo_name if summary else None, 'problems': problems}, _file)
+    except (OSError, ValueError, struct.error, SlotTarget.TargetError) as _exc:
+        _slogger.error(f'[LOD] Low model fit check failed | slot {character_id} | {type(_exc).__name__}: {_exc}',
+                       source='hammerspace.main')
+        return 1
+    return LOW_DOES_NOT_FIT if problems else 0
+
+
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
@@ -397,7 +423,15 @@ def main(argv=None) -> int:
     _parser.add_argument('--high-as-low', action='store_true',
                          help='With --write-slot-blocks: the LOW block may be a second High model (a character '
                               'file import)')
+    _parser.add_argument('--check-low-fit', nargs=2, default=None, metavar=('HIGH_BLOCK', 'REPORT'),
+                         help="With --target-id: whether the slot's current Low model fits this incoming High block "
+                              '(LodPartnerGuard.low_fit_problems); the problems go to REPORT (JSON). Exit 0: it '
+                              f'fits, {LOW_DOES_NOT_FIT}: it does not, 1: not checked')
     _args = _parser.parse_args(argv)
+    if _args.check_low_fit is not None:
+        if _args.sluggies_path is not None or _args.target_id is None:
+            _parser.error('--check-low-fit takes no .sluggie file and needs --target-id')
+        return CheckLowFit(_args.target_id, *_args.check_low_fit)
     if _args.write_slot_equipment is not None:
         if _args.sluggies_path is not None:
             _parser.error('--write-slot-equipment takes no .sluggie file')

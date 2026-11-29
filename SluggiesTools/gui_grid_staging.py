@@ -11,6 +11,7 @@ import os
 
 import gecko_compat
 import gui_grid
+import low_change
 import memory_guard
 from gui_grid_layout import (
     MODEL_FILE_DIRS, PACK_DIR_SETTING, _OK, _PENDING, _WARN, _draws,
@@ -417,19 +418,39 @@ class GridStagingMixin:
                          self._show_summary):
             self._end_action()
 
+    def _low_change_note(self):
+        """The Low models this run's High-only slot patches replaced (``low_change``), logged; the toast text, or
+        None."""
+        entries = low_change.read(self.app.root_dir)
+        low_change.clear(self.app.root_dir)
+        for entry in entries:
+            self.app.log_line(f'[character grid] {entry.get("target")}: the Low model changed, it is now based on '
+                              f'{entry.get("low")} (was {entry.get("was") or "unreadable"}; it did not fit '
+                              f'{entry.get("high")}: {"; ".join(entry.get("problems") or [])})', _WARN)
+        return low_change.toast_text(entries)
+
     def _patch_game(self, accept_gecko=False, accept_memory=False):
         self._end_action()
         deploy = self._deploying()
+        low_change.clear(self.app.root_dir)
 
         def done(code, _output):
+            note = self._low_change_note()
             if code == 0:
                 self.pending.clear()
                 self._pending_changed()      # prunes the staged files and tells the other tabs
                 self.app.log_line('[character grid] Patch Game done: every pending edit is written.', _OK)
                 if deploy:
-                    self._deploy(patched=True)          # its toast says how the copy went
+                    self._deploy(patched=True, note=note)     # its toast says how the copy went
+                elif note:
+                    self.app.toast.warn(f'Game patched: every pending edit is written.\n{note}')
                 else:
                     self.app.toast.ok('Game patched: every pending edit is written.')
+            elif note:
+                self.app.log_line('[character grid] Patch Game stopped at a failed step: the pending edits are '
+                                  'kept; the re-read shows what landed. Fix the cause and run Patch Game again.',
+                                  _WARN)
+                self.app.toast.error(f'Patch Game failed: the pending edits are kept.\n{note}')
             else:
                 self.app.log_line('[character grid] Patch Game stopped at a failed step: the pending edits are '
                                   'kept; the re-read shows what landed. Fix the cause and run Patch Game again.',
@@ -555,16 +576,19 @@ class GridStagingMixin:
     def _patch_ok_label(self):
         return gui_grid.PATCH_DEPLOY_LABEL if self._deploying() else gui_grid.PATCH_LABEL
 
-    def _deploy(self, patched=False):
+    def _deploy(self, patched=False, note=None):
         """After a successful Patch Game with "Deploy patched files to game directory" ticked (``patched``), or
         the Options tab's copy: copy the game files (``start.py --deploy-game-files``, deploy_files.py). The
         game directory it reads (3_Output_Dat/sluggiespath) is asked for here when it is missing or no game
-        folder; Cancel or a blank / wrong answer stops before the copy. Every outcome ends in a toast."""
+        folder; Cancel or a blank / wrong answer stops before the copy. Every outcome ends in a toast (``note``: a
+        line the patch's toast would have carried, e.g. a changed Low model, added to it)."""
         not_copied = 'Game patched, but the files were not copied' if patched else 'Files not copied'
+        if note:
+            not_copied = f'{note}\n{not_copied}'
         path_file = os.path.join(self.app.root_dir, gui_grid.GAME_DIR_FILE_REL)
         stored = gui_grid.read_game_dir(path_file)
         if gui_grid.game_dir_problem(stored) is None:
-            self._copy_files(stored, patched)
+            self._copy_files(stored, patched, note)
             return
 
         def answered(text):
@@ -580,7 +604,7 @@ class GridStagingMixin:
                 self.app.log_line(f'[character grid] files not copied: could not write {path_file}: {exc}', _WARN)
                 self.app.toast.error(f'{not_copied}: the game directory could not be stored.')
                 return
-            self._copy_files(game_dir, patched)
+            self._copy_files(game_dir, patched, note)
 
         def cancelled():
             self.app.log_line('[character grid] files not copied: the game directory prompt was cancelled', _WARN)
@@ -593,17 +617,22 @@ class GridStagingMixin:
             lines.append(f'The stored one cannot be used: {gui_grid.game_dir_problem(stored)}')
         self.app.ask_text('Game directory', '\n\n'.join(lines), answered, cancelled, initial=stored)
 
-    def _copy_files(self, game_dir, patched=False):
+    def _copy_files(self, game_dir, patched=False, note=None):
         def done(code, _output):
             if code == 0:
                 self.app.log_line(f'[character grid] game files copied to {game_dir}.', _OK)
-                self.app.toast.ok('Game patched and the files copied to the game directory.' if patched
-                                  else 'Game files copied to the game directory.')
+                text = ('Game patched and the files copied to the game directory.' if patched
+                        else 'Game files copied to the game directory.')
+                if note:
+                    self.app.toast.warn(f'{text}\n{note}')
+                else:
+                    self.app.toast.ok(text)
             else:
                 self.app.log_line('[character grid] copying the files to the game directory failed: see the log '
                                   'above.', _WARN)
-                self.app.toast.error('Game patched, but copying the files to the game directory failed.' if patched
-                                     else 'Copying the files to the game directory failed.')
+                text = ('Game patched, but copying the files to the game directory failed.' if patched
+                        else 'Copying the files to the game directory failed.')
+                self.app.toast.error(f'{text}\n{note}' if note else text)
             self.set_busy(self.app.busy)
         self._run_or_say([gui_grid.DEPLOY_ARGS], 'Copying the files to the game directory...', done)
 

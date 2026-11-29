@@ -823,6 +823,60 @@ class LodPairDispatchTests(unittest.TestCase):
         mock_run.assert_not_called()
 
 
+class LowFallbackDispatchTests(unittest.TestCase):
+    """A High-only slot patch with ``--low-fallback`` keeps the slot's Low model while it fits (Tiny Kong,
+    2026-11-29: BIKINI2 without a Low named like it reset the slot's BIKINI Low to the exported stock one)."""
+
+    def _write(self, temp_dir, name, model):
+        path = os.path.join(temp_dir, name)
+        with open(path, 'w') as f:
+            json.dump({'SluggiesModel': model}, f)
+        return path
+
+    def _run(self, fit, validate_only=False):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            self._write(temp_dir, '0_tiny_kong.BIKINI2.sluggie', {'ChunkNumber': 75, 'FileIndex': 0})
+            low = self._write(temp_dir, '1_L_tiny_kong.gpl.sluggie', {'ChunkNumber': 75, 'FileIndex': 1})
+            with mock.patch.object(patch_dispatch, 'SEARCH_DIR', temp_dir), \
+                    mock.patch.object(patch_dispatch, 'ROOT_DIR', temp_dir), \
+                    mock.patch('SluggiesTools.patch_dispatch._check_low_fit', return_value=fit), \
+                    mock.patch('SluggiesTools.patch_dispatch._build_partner_block', return_value=True), \
+                    mock.patch('SluggiesTools.patch_dispatch._patch_sluggie') as patch, \
+                    mock.patch.object(start.slogger, 'warning') as warning, \
+                    mock.patch.object(start.slogger, 'info'):
+                ok = patch_dispatch.run_patching(['0_tiny_kong.BIKINI2.sluggie'], target_id='0x39',
+                                                 validate_only=validate_only, low_fallback=low)
+                records = patch_dispatch._low_change.read(temp_dir)
+        patched = [os.path.basename(call.args[0]) for call in patch.call_args_list]
+        return ok, patched, warning, records
+
+    def test_low_model_that_fits_is_kept(self):
+        ok, patched, warning, records = self._run((True, 'L_tiny_kong.gpl', []))
+        self.assertTrue(ok)
+        self.assertEqual(patched, ['0_tiny_kong.BIKINI2.sluggie'])
+        warning.assert_not_called()
+        self.assertEqual(records, [])
+
+    def test_low_model_that_does_not_fit_is_replaced_warned_and_recorded(self):
+        ok, patched, warning, records = self._run((False, 'L_tiny_kong.gpl', ['bones removed']))
+        self.assertTrue(ok)
+        self.assertEqual(patched, ['0_tiny_kong.BIKINI2.sluggie', '1_L_tiny_kong.gpl.sluggie'])
+        self.assertIn('Low model changed', warning.call_args.args[0])
+        self.assertEqual([(r['target'], r['low'], r['problems']) for r in records],
+                         [('0x39', '1_L_tiny_kong.gpl.sluggie', ['bones removed'])])
+        self.assertIn('now based on 1_L_tiny_kong.gpl.sluggie', patch_dispatch._low_change.toast_text(records))
+
+    def test_failed_check_takes_the_fallback(self):
+        _, patched, _, _ = self._run((None, None, []))
+        self.assertEqual(len(patched), 2)
+
+    def test_validate_only_checks_the_fallback_but_records_nothing(self):
+        _, patched, warning, records = self._run((False, 'L_tiny_kong.gpl', ['x']), validate_only=True)
+        self.assertEqual(len(patched), 2)
+        self.assertIn('would change', warning.call_args.args[0])
+        self.assertEqual(records, [])
+
+
 class StadiumCollisionDispatchTests(unittest.TestCase):
     """A .sluggie with StadiumCollision also runs the collision writer."""
 

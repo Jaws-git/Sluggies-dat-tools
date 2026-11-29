@@ -444,7 +444,7 @@ class FileEnv(slot_plan.Env):
         elif (slot_plan._entry(config, icons.STOCK_KEY, cid) is not None
               or slot_plan._entry(config, ids.STOCK_STATS_KEY, cid) is not None
               or slot_plan.stock_renamed(config, cid)
-              or ((slot_plan._entry(config, 'wheels', cid) or {}).get('icon') or {}).get(icons.ALT_VIEW) is not None):
+              or ((slot_plan._spare_icon_entry(config, cid) or {}).get('icon') or {}).get(icons.ALT_VIEW) is not None):
             return False
         if not self.models_at_baseline(char):
             return False

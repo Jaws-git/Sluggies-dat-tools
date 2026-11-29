@@ -460,9 +460,7 @@ def fill_unset_colors(object_name, colors, infos=None):
             filled.append(color)
     if replaced and infos is not None:
         infos.append(
-            f'{object_name}: {replaced} face corner(s) had the vertex colour (0, 0, 0, 0), which '
-            "Blender gives geometry joined from an object without a 'color0' attribute and which "
-            'the game draws invisible; they were exported as opaque white.'
+            f'{object_name}: {replaced} corner(s) had colour 0,0,0,0 (invisible in game); exported white.'
         )
     return filled
 
