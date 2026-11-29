@@ -83,6 +83,19 @@ class LoadDolDirsTests(unittest.TestCase):
 
 
 class MainTests(_QuietLogger):
+    def setUp(self):
+        super().setUp()
+        missing = mock.patch.object(export, 'missing_inputs', return_value=[])
+        missing.start()
+        self.addCleanup(missing.stop)
+
+    def test_missing_game_files_end_with_exit_code_1_before_anything_is_asked(self):
+        with mock.patch.object(export, 'missing_inputs', return_value=['../1_Input/main.dol']), \
+                mock.patch.object(export, 'confirm_overwrite') as confirm:
+            self.assertEqual(export.main([]), 1)
+        confirm.assert_not_called()
+        self.assertIn('main.dol missing in 1_Input', self.slogger.error.call_args[0][0])
+
     def test_a_declined_overwrite_ends_with_exit_code_0(self):
         with mock.patch.object(export, 'confirm_overwrite', return_value=False), \
                 mock.patch.object(export, 'load_dol_dirs') as load:
@@ -236,6 +249,7 @@ class HammerspaceHelperTests(_QuietLogger):
 
     def test_the_import_error_comes_before_the_output_files_are_replaced(self):
         with mock.patch.dict(sys.modules, {'HammerspaceHelper': None}), \
+                mock.patch.object(export, 'missing_inputs', return_value=[]), \
                 mock.patch.object(export, 'confirm_overwrite', return_value=True), \
                 mock.patch.object(export, 'prepare_untangle_output_files') as prepare:
             with self.assertRaises(ImportError):

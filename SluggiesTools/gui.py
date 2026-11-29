@@ -63,6 +63,7 @@ import gui_music
 import gui_grid
 import gui_maintenance
 import gui_settings
+import gui_unpack
 import gui_toast
 import native_dialog
 import slogger
@@ -266,6 +267,7 @@ class SluggiesGui:
         self.action_buttons = []
         self.picking = False               # a native file dialog is open
         self.fallback_pick = None          # (on_files, on_cancel, save) of the pick a built-in file dialog serves
+        self.folder_pick = None            # on_folder of the pick the built-in folder dialog serves
         self.prompt_request = None         # ask_text's popup, waiting to be shown (_show_prompt_request)
         self.prompt_closed_frame = -2      # frame the last popup was deleted in
         self.last_error = None             # (what, traceback) last reported by _report_exception
@@ -280,6 +282,7 @@ class SluggiesGui:
         self.effects_tab = gui_effects.EffectsTab(self)
         self.music_tab = gui_music.MusicTab(self)
         self.maintenance_tab = gui_maintenance.MaintenanceTab(self)
+        self.unpack_panel = gui_unpack.UnpackPanel(self)   # All-In-One / Export 3D while 1_Input lacks the game files
 
     # ------------------------------------------------------------------ run
     def run_command(self, *args):
@@ -600,6 +603,55 @@ class SluggiesGui:
         threading.Thread(target=work, daemon=True).start()
         return True
 
+    def add_folder_dialog(self, tag):
+        """A hidden built-in folder dialog ``tag``: ``pick_folder``'s fallback."""
+        with dpg.file_dialog(directory_selector=True, show=False, modal=True, tag=tag, width=760, height=460,
+                             callback=lambda _s, app_data: self._folder_fallback_done(
+                                 (app_data or {}).get('file_path_name')),
+                             cancel_callback=lambda *_: self._folder_fallback_done(None),
+                             default_path=self.start_dir()):
+            pass
+
+    def _folder_fallback_done(self, folder):
+        on_folder, self.folder_pick = self.folder_pick, None
+        if on_folder is not None and folder:
+            on_folder(folder)
+
+    def pick_folder(self, fallback_tag, title, on_folder, initial_dir=None):
+        """Ask for a folder: the Windows "Browse For Folder" dialog when available (``native_dialog``), else the
+        built-in dialog ``fallback_tag`` (``add_folder_dialog``). ``on_folder(path)`` runs on the GUI thread, not
+        on cancel. False when a native dialog is already open."""
+        if self.picking:
+            return False
+        initial = self.start_dir(initial_dir)
+
+        def fallback():
+            self.folder_pick = on_folder
+            dpg.configure_item(fallback_tag, default_path=initial)
+            dpg.show_item(fallback_tag)
+        if not native_dialog.enabled():
+            fallback()
+            return True
+        self.picking = True
+        owner = native_dialog.find_owner_window(_VIEWPORT_TITLE)
+
+        def done(folder, error):
+            self.picking = False
+            if error is not None:
+                self._log_line(f'Windows folder dialog failed ({error}); using the built-in one.', _PROMPT_COLOR)
+                fallback()
+            elif folder:
+                on_folder(folder)
+
+        def work():
+            try:
+                folder, error = native_dialog.ask_folder(title, initial, owner), None
+            except Exception as exc:          # any failure: the built-in dialog takes over
+                folder, error = None, str(exc)
+            self.output_queue.put(('call', done, folder, error))
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
     def _show_fallback(self, tag, initial, save, on_files, on_cancel, default_name=None):
         self.fallback_pick = (on_files, on_cancel, save)
         dpg.configure_item(tag, default_path=initial)
@@ -798,6 +850,7 @@ class SluggiesGui:
         step = ' '.join(os.path.basename(a) if os.path.isabs(a) else a for a in self.current or ())
         dpg.set_value('roster_status', f'Running: {step}' if busy else '')
         self.grid_tab.set_busy(busy)
+        self.unpack_panel.set_busy(busy)
 
     # ------------------------------------------------------------------ ui
     def _action(self, label, callback, tip=None, primary=False):
@@ -850,20 +903,22 @@ class SluggiesGui:
                 dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 0, 0)
 
     def _build_full_tab(self):
-        with dpg.tab(label='All-In-One Export'):
-            dpg.add_text('1) Export all models with untangled textures, plus .glb models and animations '
-                         '(overwrites 3_Output_Dat/dt_na.dat and main.dol)')
-            dpg.add_text('2) Apply the chosen roster preset')
-            dpg.add_text('3) Export the character icons')
-            dpg.add_text('4) Export voices, effects and music into /2_Output_Assets/_SOUNDS '
-                         '(requires /1_Input/sound_NA)')
-            dpg.add_spacer(height=6)
-            with dpg.group(horizontal=True):
-                self._action('Start', self._on_full_export, primary=True)
-                dpg.add_text('Roster preset:')
-                dpg.add_combo([], tag='full_roster', width=420)
-                dpg.add_button(label='Refresh', callback=self._refresh_configs)
-            dpg.add_text('', tag='full_roster_hint', color=_PROMPT_COLOR, wrap=700)
+        with dpg.tab(label='All-In-One Export', tag='full_tab'):
+            self.unpack_panel.build('full')         # shown instead while 1_Input lacks the game files
+            with dpg.group(tag=gui_unpack.normal_tag('full')):
+                dpg.add_text('1) Export all models with untangled textures, plus .glb models and animations '
+                             '(overwrites 3_Output_Dat/dt_na.dat and main.dol)')
+                dpg.add_text('2) Apply the chosen roster preset')
+                dpg.add_text('3) Export the character icons')
+                dpg.add_text('4) Export voices, effects and music into /2_Output_Assets/_SOUNDS '
+                             '(requires /1_Input/sound_NA)')
+                dpg.add_spacer(height=6)
+                with dpg.group(horizontal=True):
+                    self._action('Start', self._on_full_export, primary=True)
+                    dpg.add_text('Roster preset:')
+                    dpg.add_combo([], tag='full_roster', width=420)
+                    dpg.add_button(label='Refresh', callback=self._refresh_configs)
+                dpg.add_text('', tag='full_roster_hint', color=_PROMPT_COLOR, wrap=700)
 
     def _on_full_export(self):
         choice = dpg.get_value('full_roster')
@@ -883,39 +938,41 @@ class SluggiesGui:
                            'The all-in-one export', stats_lost=True)
 
     def _build_export_tab(self):
-        with dpg.tab(label='Export 3D'):
-            with dpg.group(horizontal=True):
-                dpg.add_text('Export the models, icons and sounds from 1_Input to 2_Output_Assets.')
-                dpg.add_loading_indicator(tag='export_spinner', style=1, radius=1.6, show=False,
-                                          color=(90, 200, 120, 255), secondary_color=(60, 120, 80, 255))
-            models = dpg.add_checkbox(label='Export .sluggies', tag='exp_models', default_value=True,
-                                      callback=lambda *_: self._export_options())
-            dpg.add_checkbox(label='Also Write .glb files', tag='exp_glb', default_value=True,
-                                         callback=lambda *_: self._export_options())
-            dpg.add_checkbox(label='Untangle Textures (overwrites 3_Output_Dat/dt_na.dat and main.dol)', tag='exp_untangle')
-            icons = dpg.add_checkbox(label='Export Icons', tag='exp_icons', default_value=True)
-            anims = dpg.add_checkbox(label='Export Animations', tag='exp_anim_glb', default_value=True)
-            sounds = dpg.add_checkbox(label='Export Sound Files', tag='exp_sounds',
-                                      default_value=os.path.isdir(self.sound_input_dir))
-            dpg.add_checkbox(label='Skip Textures', tag='exp_notex')
-            dpg.add_checkbox(label='Debug (uncompressed .sluggie, byte arrays instead of xz)', tag='exp_debug')
+        with dpg.tab(label='Export 3D', tag='export_tab'):
+            self.unpack_panel.build('export')       # shown instead while 1_Input lacks the game files
+            with dpg.group(tag=gui_unpack.normal_tag('export')):
+                with dpg.group(horizontal=True):
+                    dpg.add_text('Export the models, icons and sounds from 1_Input to 2_Output_Assets.')
+                    dpg.add_loading_indicator(tag='export_spinner', style=1, radius=1.6, show=False,
+                                              color=(90, 200, 120, 255), secondary_color=(60, 120, 80, 255))
+                models = dpg.add_checkbox(label='Export .sluggies', tag='exp_models', default_value=True,
+                                          callback=lambda *_: self._export_options())
+                dpg.add_checkbox(label='Also Write .glb files', tag='exp_glb', default_value=True,
+                                             callback=lambda *_: self._export_options())
+                dpg.add_checkbox(label='Untangle Textures (overwrites 3_Output_Dat/dt_na.dat and main.dol)', tag='exp_untangle')
+                icons = dpg.add_checkbox(label='Export Icons', tag='exp_icons', default_value=True)
+                anims = dpg.add_checkbox(label='Export Animations', tag='exp_anim_glb', default_value=True)
+                sounds = dpg.add_checkbox(label='Export Sound Files', tag='exp_sounds',
+                                          default_value=os.path.isdir(self.sound_input_dir))
+                dpg.add_checkbox(label='Skip Textures', tag='exp_notex')
+                dpg.add_checkbox(label='Debug (uncompressed .sluggie, byte arrays instead of xz)', tag='exp_debug')
 
-            with dpg.tooltip(models):
-                dpg.add_text('Export every 3D model as a .sluggie file (the Blender add-on\'s format) into '
-                             '2_Output_Assets.\nOff: no models are exported; untangling, .glb files and the '
-                             'texture and debug options need it.')
-            with dpg.tooltip(icons):
-                dpg.add_text('Write FrontIcon.png and SideIcon.png (plus SideIconAlt.png where a character has an '
-                             'alternate side portrait) into each character model folder.')
-            with dpg.tooltip(anims):
-                dpg.add_text('Write each character\'s raw animation files (anm/*.anm).\n'
-                             'With "Also write .glb files" on, also a .glb of each next to them, '
-                             'one animation per sequence on the character\'s skeleton.')
-            with dpg.tooltip(sounds):
-                dpg.add_text('Decode the voices, effects and music into 2_Output_Assets/_SOUNDS as WAV files, one '
-                             'folder per sound group.\nNeeds the game\'s files/sound_NA folder (MY2.brsar and '
-                             'stream/) copied into 1_Input/sound_NA.')
-            self._action('Export', self._on_export, primary=True)
+                with dpg.tooltip(models):
+                    dpg.add_text('Export every 3D model as a .sluggie file (the Blender add-on\'s format) into '
+                                 '2_Output_Assets.\nOff: no models are exported; untangling, .glb files and the '
+                                 'texture and debug options need it.')
+                with dpg.tooltip(icons):
+                    dpg.add_text('Write FrontIcon.png and SideIcon.png (plus SideIconAlt.png where a character has an '
+                                 'alternate side portrait) into each character model folder.')
+                with dpg.tooltip(anims):
+                    dpg.add_text('Write each character\'s raw animation files (anm/*.anm).\n'
+                                 'With "Also write .glb files" on, also a .glb of each next to them, '
+                                 'one animation per sequence on the character\'s skeleton.')
+                with dpg.tooltip(sounds):
+                    dpg.add_text('Decode the voices, effects and music into 2_Output_Assets/_SOUNDS as WAV files, one '
+                                 'folder per sound group.\nNeeds the game\'s files/sound_NA folder (MY2.brsar and '
+                                 'stream/) copied into 1_Input/sound_NA.')
+                self._action('Export', self._on_export, primary=True)
 
     def _export_options(self):
         """The model options (animations included) are available only with "Export .sluggies" on."""
@@ -1063,6 +1120,8 @@ class SluggiesGui:
         if (dpg.get_item_alias(tab) in ('grid_tab', 'options_tab', 'gameplay_tab', 'chemistry_tab', 'sounds_tab')
                 and self.grid_tab.loader.status != gui_grid.StateLoader.RUNNING):
             self.grid_tab.request_read(if_changed=True)    # only when the game files differ from the last read
+        if dpg.get_item_alias(tab) in ('full_tab', 'export_tab'):
+            self.unpack_panel.refresh()                # the game files may have been copied in by hand
         if dpg.get_item_alias(tab) == 'sounds_tab':
             self.sounds_tab.on_open()
         if dpg.get_item_alias(tab) == 'effects_tab':
@@ -1128,6 +1187,7 @@ class SluggiesGui:
                 self.music_tab.build()
                 self.maintenance_tab.build()
                 self.grid_tab.build_options()
+            self.unpack_panel.build_dialogs()
             dpg.add_separator()
             # hidden by default; a command that waits for an answer asks in a popup instead (_open_prompt)
             dpg.add_checkbox(label='Show console', tag='show_console', default_value=False,
@@ -1158,11 +1218,17 @@ class SluggiesGui:
         file_drop.install(native_dialog.find_owner_window(_VIEWPORT_TITLE),
                           lambda paths, point: self.output_queue.put(('call', self._on_files_dropped, paths, point)))
         self.grid_tab.request_read()
+        self.unpack_panel.refresh()
 
     def _on_files_dropped(self, paths, point):
         """Files dropped from Explorer: the open tab decides (the character grid's open slot, the Maintenance tab's
         Dolphin texture field)."""
         if self.grid_tab.on_files_dropped(paths, point):
+            return
+        open_tab = dpg.get_value('main_tab_bar')
+        on_export = open_tab in ('full_tab', 'export_tab') or open_tab in (dpg.get_alias_id('full_tab'),
+                                                                          dpg.get_alias_id('export_tab'))
+        if on_export and self.unpack_panel.on_files_dropped(paths):     # a game image while the panel shows
             return
         self.maintenance_tab.on_files_dropped(paths, point)
 

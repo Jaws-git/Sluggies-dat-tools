@@ -60,6 +60,7 @@ HS_MAIN_SCRIPT = os.path.join(HS_DIR, 'HammerspaceMain.py')
 UNTANGLE_POLICY_SCRIPT = os.path.join(HS_DIR, 'UntanglePolicy.py')
 DEFRAG_SCRIPT = os.path.join(HS_DIR, 'Defrag.py')
 DEPLOY_SCRIPT = os.path.join(TOOLS_DIR, 'deploy_files.py')
+UNPACK_SCRIPT = os.path.join(TOOLS_DIR, 'unpack_game.py')
 ROSTER_SCRIPT = os.path.join(TOOLS_DIR, 'Roster', 'runner.py')
 ROSTER_STATE_SCRIPT = os.path.join(TOOLS_DIR, 'Roster', 'state_cli.py')
 ROSTER_SLOT_SCRIPT = os.path.join(TOOLS_DIR, 'Roster', 'slot_cli.py')
@@ -189,6 +190,15 @@ def run_deploy_game_files():
     """Copy the patched game files from 3_Output_Dat into the unpacked game (deploy_files.py; the game
     directory is the one stored in 3_Output_Dat/sluggiespath). False when not everything was copied."""
     return subprocess.run(python_script_command(DEPLOY_SCRIPT), cwd=TOOLS_DIR).returncode == 0
+
+
+def run_unpack_game(image, dolphin, target=None):
+    """Unpack the game image with the user's Dolphin into a game folder, copy the game files Sluggies reads
+    into 1_Input and store the folder as the game directory (unpack_game.py). False when refused or failed."""
+    cmd = python_script_command(UNPACK_SCRIPT, '--image', os.path.abspath(image), '--dolphin', os.path.abspath(dolphin))
+    if target:
+        cmd += ['--target', os.path.abspath(target)]
+    return subprocess.run(cmd, cwd=TOOLS_DIR).returncode == 0
 
 
 def run_roster(config=None, remove=False, dry_run=False, state=None, keep_stat_edits=False):
@@ -675,6 +685,7 @@ MODES = (
     Mode('resplit_unused', lambda a: run_resplit_unused()),
     Mode('defrag_hammerspace', lambda a: run_defrag_hammerspace(dry_run=a.dry_run), dry_run=True),
     Mode('deploy_game_files', lambda a: run_deploy_game_files()),
+    Mode('unpack_game', lambda a: run_unpack_game(a.unpack_game, a.dolphin, a.target)),
     Mode('roster', _run_roster_mode, dry_run=True, memory=True),
     Mode('roster_state', lambda a: run_roster_state(derive=a.roster_derive)),
     Mode('roster_derive', lambda a: run_roster_state(derive=a.roster_derive)),
@@ -826,6 +837,7 @@ def parse_args():
     mode.add_argument('--resplit-unused', action='store_true', help='repair: give unused-character routes (dirs 89-94) that point at a playable character\'s block their own copy again')
     mode.add_argument('--defrag-hammerspace', action='store_true', help='pack the hammerspace blocks of 3_Output_Dat/dt_na.dat without gaps, repoint main.dol and shrink the file (with --dry-run: report only)')
     mode.add_argument('--deploy-game-files', action='store_true', help="copy the patched game files (dt_na.dat, main.dol, fst.bin, sound_NA) from 3_Output_Dat into the unpacked game whose main folder is stored in 3_Output_Dat/sluggiespath (what CopyFilesToGameDir.bat does; used by the GUI's deploy option)")
+    mode.add_argument('--unpack-game', metavar='IMAGE', help="unpack a Mario Super Sluggers (US) game image (ISO, WBFS, RVZ, WIA, GCZ, CISO) with Dolphin's DolphinTool (--dolphin) into a game folder (--target, default: Dolphin's first game folder/SluggersModded; must not exist or be empty), copy dt_na.dat, main.dol, fst.bin and sound_NA into 1_Input (files already there are kept) and store the folder in 3_Output_Dat/sluggiespath")
     mode.add_argument('--roster', '--roster-dev', dest='roster', action='store_true', help='inject a roster configuration (--config, e.g. from 1_Input/_RosterConfigurations) into 3_Output_Dat, replacing the previous injection')
     mode.add_argument('--roster-state', action='store_true', help='read the draft grid from 3_Output_Dat into _gui/roster_state.json (used by the GUI)')
     mode.add_argument('--roster-derive', action='store_true', help='write the roster config that rebuilds 3_Output_Dat as it is into _gui/derived (read -> rebuild; then --roster --state)')
@@ -853,6 +865,8 @@ def parse_args():
     parser.add_argument('--accept-gecko-break', action='store_true', help='write without asking when the change breaks Gecko code compatibility (main.dol gets DOL hammerspace; used by the GUI after its summary showed the warning)')
     parser.add_argument('--accept-memory-over', action='store_true', help='write without asking when a character would not fit its player memory (used by the GUI after its summary showed the warning)')
     parser.add_argument('--drop-voice-clips', action='store_true', help='slot edits, roster switch and pack load: go on without asking when custom voice clips cannot be read back from 3_Output_Dat/sound_NA/MY2.brsar (missing or damaged); they are removed from the roster')
+    parser.add_argument('--dolphin', metavar='DIR', help="unpack-game only: Dolphin's main folder (the one with DolphinTool)")
+    parser.add_argument('--target', metavar='DIR', help='unpack-game only: the folder to unpack the game into')
     parser.add_argument('--config', metavar='PATH', help='roster only: the roster configuration JSON')
     parser.add_argument('--state', metavar='PATH', help='roster only: a derived config (--roster-derive) instead of --config')
     parser.add_argument('--target-id', metavar='0xNN', help="patch/unpatch only: write the .sluggie models into this character ID's slot instead of their own route (always Hammerspace)")
@@ -886,6 +900,10 @@ def parse_args():
         parser.error('--glb can only be used with --export.')
     if args.anim_glb and not args.export:
         parser.error('--anim-glb can only be used with --export.')
+    if (args.dolphin or args.target) and not args.unpack_game:
+        parser.error('--dolphin and --target can only be used with --unpack-game.')
+    if args.unpack_game and not args.dolphin:
+        parser.error("--unpack-game needs --dolphin DIR (Dolphin's main folder).")
     if args.use_output and not args.export_icons:
         parser.error('--use-output can only be used with --export-icons.')
     unlisted = [a.dest for a in mode._group_actions if a.dest not in {m.attr for m in MODES}]

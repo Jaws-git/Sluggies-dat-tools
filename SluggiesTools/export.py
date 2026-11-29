@@ -324,6 +324,14 @@ def export_directories(dat, dirs, untangle_context=None, *, export_tex=True, exp
     return failed_entries
 
 
+INPUT_FILES = ('../1_Input/main.dol', '../1_Input/dt_na.dat')     # relative to SluggiesTools/, the export's cwd
+
+
+def missing_inputs() -> list:
+    """The game files of 1_Input the export reads that are not there."""
+    return [path for path in INPUT_FILES if not os.path.isfile(path)]
+
+
 def main(argv=None) -> int:
     """Run the export with the flags in ``argv`` (default: the command line); the exit code."""
     argv = sys.argv[1:] if argv is None else list(argv)
@@ -335,6 +343,12 @@ def main(argv=None) -> int:
     export_anim = '--anim-glb' in argv  # raw anm/*.anm; their .glb files also need --glb
     sluggie_document.set_compression('--debug' not in argv)
 
+    missing = missing_inputs()
+    if missing:
+        _slogger.error(f'Nothing was exported: {" and ".join(os.path.basename(p) for p in missing)} '
+                       f'missing in 1_Input. Unpack the game on the Export tab of the GUI (or copy dt_na.dat and '
+                       f'main.dol from the unpacked game into 1_Input).', source='export')
+        return 1
     if not confirm_overwrite():
         return 0
     untangle_context = None

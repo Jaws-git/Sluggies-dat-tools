@@ -193,3 +193,77 @@ def ask_open_files(title: str, initial_dir: str, filters, multi: bool = False, o
     finally:
         if initialized:
             ole32.CoUninitialize()
+
+
+class _BROWSEINFOW(ctypes.Structure):
+    _fields_ = [
+        ('hwndOwner', wintypes.HWND),
+        ('pidlRoot', ctypes.c_void_p),
+        ('pszDisplayName', wintypes.LPWSTR),
+        ('lpszTitle', wintypes.LPCWSTR),
+        ('ulFlags', wintypes.UINT),
+        ('lpfn', ctypes.c_void_p),
+        ('lParam', wintypes.LPARAM),
+        ('iImage', ctypes.c_int),
+    ]
+
+
+_BIF_RETURNONLYFSDIRS = 0x0001
+_BIF_EDITBOX = 0x0010
+_BIF_NEWDIALOGSTYLE = 0x0040
+_BFFM_INITIALIZED = 1
+_BFFM_SETSELECTIONW = 0x0400 + 103
+_MAX_PATH_CHARS = 32768
+
+
+def ask_folder(title: str, initial_dir: str | None = None, owner=None):
+    """The Windows "Browse For Folder" dialog (``SHBrowseForFolderW``). Returns the chosen folder, or None when
+    the user cancels. Raises NativeDialogError when the dialog cannot be shown. Blocks: call it on a worker
+    thread, like ``ask_open_files``."""
+    try:
+        shell32 = ctypes.WinDLL('shell32')
+        ole32 = ctypes.WinDLL('ole32')
+        user32 = ctypes.WinDLL('user32')
+    except (OSError, AttributeError) as exc:
+        raise NativeDialogError(f'shell32 not available: {exc}') from exc
+    shell32.SHBrowseForFolderW.restype = ctypes.c_void_p
+    shell32.SHBrowseForFolderW.argtypes = (ctypes.POINTER(_BROWSEINFOW),)
+    shell32.SHGetPathFromIDListEx.restype = wintypes.BOOL
+    shell32.SHGetPathFromIDListEx.argtypes = (ctypes.c_void_p, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD)
+    ole32.CoTaskMemFree.argtypes = (ctypes.c_void_p,)
+    user32.SendMessageW.restype = wintypes.LPARAM
+    user32.SendMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    # BIF_NEWDIALOGSTYLE needs OLE on this (worker) thread.
+    initialized = ole32.OleInitialize(None) in (0, 1)
+    try:
+        start = initial_dir if initial_dir and os.path.isdir(initial_dir) else None
+        start_buffer = ctypes.create_unicode_buffer(start or '')
+        callback_type = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HWND, wintypes.UINT, wintypes.LPARAM,
+                                           wintypes.LPARAM)
+
+        def on_event(hwnd, message, _lparam, _data):
+            if message == _BFFM_INITIALIZED and start:
+                user32.SendMessageW(hwnd, _BFFM_SETSELECTIONW, 1, ctypes.addressof(start_buffer))
+            return 0
+
+        callback = callback_type(on_event)
+        display = ctypes.create_unicode_buffer(_MAX_PATH_CHARS)
+        info = _BROWSEINFOW()
+        info.hwndOwner = owner
+        info.pszDisplayName = ctypes.cast(display, wintypes.LPWSTR)
+        info.lpszTitle = title
+        info.ulFlags = _BIF_RETURNONLYFSDIRS | _BIF_NEWDIALOGSTYLE | _BIF_EDITBOX
+        info.lpfn = ctypes.cast(callback, ctypes.c_void_p)
+        pidl = shell32.SHBrowseForFolderW(ctypes.byref(info))
+        if not pidl:
+            return None
+        try:
+            path = ctypes.create_unicode_buffer(_MAX_PATH_CHARS)
+            if not shell32.SHGetPathFromIDListEx(pidl, path, _MAX_PATH_CHARS, 0):
+                return None                                   # a virtual folder (no file system path)
+            return path.value
+        finally:
+            ole32.CoTaskMemFree(pidl)
+    finally:
+        if initialized:
+            ole32.OleUninitialize()
