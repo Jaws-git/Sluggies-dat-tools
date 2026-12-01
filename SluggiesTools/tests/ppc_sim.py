@@ -198,8 +198,14 @@ class Sim:
             r[a] = r[d] ^ r[b]
         elif xo == 954:
             r[a] = ((r[d] & 0xFF) ^ 0x80) - 0x80 & M32
+        elif xo == 922:
+            r[a] = ((r[d] & 0xFFFF) ^ 0x8000) - 0x8000 & M32
         elif xo == 87:
             r[d] = self.u8(index)
+        elif xo == 279:
+            r[d] = self.u16(index)
+        elif xo == 343:
+            r[d] = self.s16(index) & M32
         elif xo == 23:
             r[d] = self.u32(index)
         elif xo == 663:

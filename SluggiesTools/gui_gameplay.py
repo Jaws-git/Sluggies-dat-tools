@@ -112,6 +112,7 @@ class GameplayTab:
             with dpg.child_window(tag='gp_body', border=False, height=-36):
                 with dpg.tab_bar(tag='gp_tabs'):
                     self.grid.build_cpu_vs_cpu()
+                    self.grid.build_bench()
                     for tab, title in tables.TABS:
                         with dpg.tab(label=title, tag=f'gp_tab_{tab}'):
                             with dpg.group(horizontal=True):

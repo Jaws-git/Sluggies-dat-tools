@@ -74,6 +74,97 @@ class OptionsTabsMixin:
                                           color=(90, 200, 120, 255), secondary_color=(60, 120, 80, 255))
                 dpg.add_text('', tag='cpu_vs_cpu_status')
 
+    def build_bench(self):
+        """The Gameplay tab's "Bench Players" inner tab: an on / off button, the slot count and the designated
+        hitter switch, staged as one ``bench`` edit ("Patch Game" writes it, through ``start.py --bench``). Every
+        change stages at once; a change back to what the game has drops the pending edit."""
+        with dpg.tab(label='Bench Players', tag='bench_tab'):
+            dpg.add_text('Each team drafts extra players who start off the field and come in from the pause menu '
+                         '("Substitute" while batting, "Change the defense" while fielding). Every change here is '
+                         'staged at once; "Patch Game" writes it.', color=_DIM, wrap=720)
+            dpg.add_spacer(height=4)
+            with dpg.group(horizontal=True):
+                dpg.add_button(label=gui_grid.BENCH_ENABLE, tag='grid_bench_toggle',
+                               callback=lambda: self._on_bench_change(True))
+                with dpg.tooltip('grid_bench_toggle'):
+                    dpg.add_text('Stage the bench on with the slot count and designated hitter switch below, or '
+                                 'off. On a roster-built game a change of a bench that is already on runs the '
+                                 'roster again (the select screen layout is laid out anew). It adds code to '
+                                 'main.dol, like CPU vs CPU.', wrap=420)
+                dpg.add_text('', tag='grid_bench_status')
+            with dpg.group(horizontal=True):
+                dpg.add_text('Bench slots per team')
+                dpg.add_slider_int(tag='grid_bench_slots', width=160, min_value=1, max_value=gui_grid.BENCH_MAX_SLOTS,
+                                   default_value=gui_grid.BENCH_DEFAULT_SLOTS)
+                with dpg.item_handler_registry() as handlers:       # stage on release, not on every drag step
+                    dpg.add_item_deactivated_after_edit_handler(callback=lambda *_: self._on_bench_change(None))
+                dpg.bind_item_handler_registry('grid_bench_slots', handlers)
+                with dpg.tooltip('grid_bench_slots'):
+                    dpg.add_text(f'1 to {gui_grid.BENCH_MAX_SLOTS} bench players per team. 6 and 7 pack the roster '
+                                 'row and the bench column tighter.', wrap=420)
+            dpg.add_checkbox(label='Designated hitter (the first bench player bats for the pitcher)',
+                             tag='grid_bench_dh', default_value=False, callback=lambda: self._on_bench_change(None))
+            with dpg.tooltip('grid_bench_dh'):
+                dpg.add_text('The first bench slot is the designated hitter: he bats in place of a fielder (the '
+                             'pitcher unless the positions screen\'s 10th order slot says otherwise) and never '
+                             'fields. Off: every bench player is a plain substitute.', wrap=420)
+            dpg.add_text('Benches stay as drafted (picks past the ninth, also for a CPU team; the Random buttons '
+                         'roll one); a team drafted with only nine plays without a bench. The computer never '
+                         'substitutes on its own; in CPU vs CPU with management on, you bring relief pitchers in '
+                         'through "Change the defense".',
+                         color=_DIM, wrap=720)
+            self.bench_shown = None
+
+    def _show_bench(self):
+        """The Bench Players tab's labels and buttons: the game's state with the pending bench edit on top."""
+        if not dpg.does_item_exist('grid_bench_toggle'):
+            return
+        state, pending = self.loader.state, self.pending
+        staged = gui_grid.staged_bench(pending)
+        text, enabled = gui_grid.bench_status(state, pending)
+        dpg.set_value('grid_bench_status', text)
+        dpg.configure_item('grid_bench_status', color=_PENDING if '(pending' in text else _OK if enabled
+                           else _WARN if enabled is False else _DIM)
+        locked = self._cpu_vs_cpu_locked()
+        label, _enable = gui_grid.bench_button(state, pending)
+        dpg.configure_item('grid_bench_toggle', label=label, enabled=not locked)
+        effective = staged if isinstance(staged, dict) else gui_grid.bench_settings(state)
+        # follow the game / staged values; with the bench on the controls never hold an unstaged value (a refused
+        # staging check puts them back), except while a check runs or the slider is dragged
+        idle = not locked and not dpg.is_item_active('grid_bench_slots')
+        shows = {'slots': dpg.get_value('grid_bench_slots'), 'dh': bool(dpg.get_value('grid_bench_dh'))}
+        if isinstance(effective, dict) and (effective != self.bench_shown or idle and shows != effective):
+            self._set_bench_controls(effective)
+        self.bench_shown = effective if isinstance(effective, dict) else None
+
+    @staticmethod
+    def _set_bench_controls(settings):
+        dpg.set_value('grid_bench_slots', settings['slots'])
+        dpg.set_value('grid_bench_dh', bool(settings.get('dh', True)))
+
+    def _on_bench_change(self, on):
+        """Stage what the controls now say: the on / off button (``on`` True; it flips the effective bench) or the
+        slider / DH switch (``on`` None). Back to what the game has, the pending bench edit is dropped instead."""
+        state, pending = self.loader.state, self.pending
+        if self._cpu_vs_cpu_locked():                   # busy: the controls go back to what is staged / on
+            if isinstance(self.bench_shown, dict):
+                self._set_bench_controls(self.bench_shown)
+            return
+        if on is True:
+            on = gui_grid.bench_button(state, pending)[1]
+        slots, dh = dpg.get_value('grid_bench_slots'), dpg.get_value('grid_bench_dh')
+        change = gui_grid.bench_change(state, pending, slots, dh, on)
+        if change is None:
+            return
+        if change == gui_grid.BENCH_DISCARD:
+            self.pending.discard_op(gui_grid.BENCH)
+            self._pending_changed()
+            self.app.log_line('[character grid] bench players back to what the game has: the pending bench edit '
+                              'was dropped.', _DIM)
+            return
+        what = 'off' if change['file'] == 'off' else gui_grid.bench_text({'slots': slots, 'dh': dh})
+        self.offer_game_options([change], f'bench players {what}')
+
     def build_extras(self):
         """The Gameplay tab's "Extras" inner tab: community Gecko codes as toggles that stage game option edits, like
         the CPU vs CPU tab's CPU fixes ("Patch Game" writes them)."""
@@ -229,6 +320,7 @@ class OptionsTabsMixin:
         (the management button is usable only while CPU vs CPU is on or staged on)."""
         if not dpg.does_item_exist('grid_cpu_vs_cpu'):
             return
+        self._show_bench()
         state, pending = self.loader.state, self.pending
         staged = gui_grid.staged_game_options(pending)
         for tag, key, status in (('grid_cpu_vs_cpu', 'cpu_vs_cpu', gui_grid.cpu_vs_cpu_status),

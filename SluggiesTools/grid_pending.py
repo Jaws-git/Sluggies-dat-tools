@@ -15,6 +15,7 @@ from dataclasses import dataclass
 if __package__:
     from .grid_common import (
         ANIM, CHEMISTRY_PREFIX, COPY, COPY_LABEL, COPY_MULTIPLE, EQUIP_OPS, EXPORT_LABEL, EXPORT_PACKAGE_LABEL,
+        BENCH, BENCH_TITLE,
         GAMEPLAY, GAME_OPS, GAME_OPTION, GAME_OPTION_TITLES, GAME_WIDE, ITEM, MODEL_OPS, PACKAGE_STAT_ORIGIN,
         PASTE_LABEL, SLGMODEL, STADIUM, STAT_EDITS, STAT_RESET, _mb, hex_id,
     )
@@ -28,6 +29,7 @@ if __package__:
 else:
     from grid_common import (
         ANIM, CHEMISTRY_PREFIX, COPY, COPY_LABEL, COPY_MULTIPLE, EQUIP_OPS, EXPORT_LABEL, EXPORT_PACKAGE_LABEL,
+        BENCH, BENCH_TITLE,
         GAMEPLAY, GAME_OPS, GAME_OPTION, GAME_OPTION_TITLES, GAME_WIDE, ITEM, MODEL_OPS, PACKAGE_STAT_ORIGIN,
         PASTE_LABEL, SLGMODEL, STADIUM, STAT_EDITS, STAT_RESET, _mb, hex_id,
     )
@@ -367,6 +369,14 @@ class PendingEdits:
         return None
 
 
+def bench_item_label(item: str | None) -> str:
+    """What a bench edit's item means: ``on:5:dh`` -> "5 slots, designated hitter"; ``off`` -> "off"."""
+    parts = (item or '').split(':')
+    if len(parts) == 3 and parts[0] == 'on':
+        return f'{parts[1]} slot{"s" if parts[1] != "1" else ""}' + (', designated hitter' if parts[2] == 'dh' else ', no designated hitter')
+    return 'off'
+
+
 def _edit_title(edit: dict) -> str:
     if edit['op'] == STAT_EDITS and is_chemistry_item(edit.get('file')):
         return 'Pending: chemistry changes'
@@ -380,6 +390,8 @@ def _edit_title(edit: dict) -> str:
     if edit['op'] == GAME_OPTION:
         state, _colon, key = (edit.get('file') or '').partition(':')
         return f'Pending: turn {state} {GAME_OPTION_TITLES.get(key, key)}'
+    if edit['op'] == BENCH:
+        return f'Pending: {BENCH_TITLE.lower()} {bench_item_label(edit.get("file"))}'
     if edit['op'] in MODEL_FILE_TILES:
         return f'Pending: {MODEL_FILE_TILES[edit["op"]].noun} {os.path.basename(edit.get("file") or "?")}'
     if edit['op'] == 'equip':
@@ -515,7 +527,7 @@ def edit_who(state: dict | None, cid: int, action: str | None = None) -> str:
     if cid == GAME_WIDE:
         if action in MODEL_FILE_TILES:
             return MODEL_FILE_TILES[action].title
-        return {GAMEPLAY: 'Gameplay settings', GAME_OPTION: 'Game options'}.get(action, 'Stat edits')
+        return {GAMEPLAY: 'Gameplay settings', GAME_OPTION: 'Game options', BENCH: BENCH_TITLE}.get(action, 'Stat edits')
     return f'{name_of(state, cid) if state else hex_id(cid)} ({hex_id(cid)})'
 
 

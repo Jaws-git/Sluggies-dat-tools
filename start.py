@@ -76,6 +76,7 @@ GAME_OPTIONS_SCRIPT = os.path.join(TOOLS_DIR, 'GameOptions', 'runner.py')
 STAT_EDITOR_SCRIPT = os.path.join(TOOLS_DIR, 'StatEditor', 'cli.py')
 GAMEPLAY_SCRIPT = os.path.join(TOOLS_DIR, 'Gameplay', 'cli.py')
 CUSTOM_CPU_SCRIPT = os.path.join(TOOLS_DIR, 'CustomCpu', 'runner.py')
+BENCH_SCRIPT = os.path.join(TOOLS_DIR, 'Bench', 'runner.py')
 
 def python_script_command(script, *args):
     """Return a child-script command that works in source and frozen builds."""
@@ -570,6 +571,21 @@ def run_custom_cpu(path=None, off=False, save=None, level=None, button=None, dry
     return subprocess.run(cmd, cwd=TOOLS_DIR).returncode == 0
 
 
+def run_bench(slots=None, dh=True, off=False, dry_run=False):
+    """Bench players (substitutes and a designated hitter; Bench/runner.py): ``slots`` turns the bench on with
+    that many slots per team (``dh``: with the designated hitter), ``off`` turns it off. Writes main.dol and
+    dt_na.dat in 3_Output_Dat (and runs the roster again when a roster-built game's bench changes); ``dry_run``
+    writes nothing."""
+    cmd = python_script_command(BENCH_SCRIPT)
+    if slots is not None:
+        cmd += ['--apply', str(slots), '--dh' if dh else '--no-dh']
+    elif off:
+        cmd.append('--off')
+    if dry_run:
+        cmd.append('--dry-run')
+    return subprocess.run(cmd, cwd=TOOLS_DIR).returncode == 0
+
+
 def run_export(debug=False, notex=False, untangle=False, glb=False, anim_glb=False):
     if importlib.util.find_spec('numpy') is None:
         slogger.error("Missing required package: numpy", source="dispatcher")
@@ -703,6 +719,8 @@ MODES = (
     Mode('custom_cpu_off', lambda a: run_custom_cpu(off=True, dry_run=a.dry_run), dry_run=True),
     Mode('custom_cpu_save', lambda a: run_custom_cpu(save=a.custom_cpu_save)),
     Mode('custom_cpu_picture', lambda a: run_custom_cpu(picture=True, dry_run=a.dry_run), dry_run=True),
+    Mode('bench', lambda a: run_bench(a.bench, dh=not a.no_dh, dry_run=a.dry_run), dry_run=True),
+    Mode('bench_off', lambda a: run_bench(off=True, dry_run=a.dry_run), dry_run=True),
     Mode('export', lambda a: run_export(debug=a.debug, notex=a.notex, untangle=a.untangle, glb=a.glb,
                                         anim_glb=a.anim_glb)),
     Mode('export_icons', lambda a: run_export_icons(use_output=a.use_output)),
@@ -798,6 +816,8 @@ def parse_args():
             '  python start.py --save-gameplay my_settings.sluggiesgameplay\n'
             '  python start.py --custom-cpu my_level.slgcpu --cpu-button "Brutal Level"\n'
             '  python start.py --custom-cpu-off\n'
+            '  python start.py --bench 5 --dh\n'
+            '  python start.py --bench-off\n'
             '  python start.py --save-roster my_roster.sluggiesroster\n'
             '  python start.py --load-roster my_roster.sluggiesroster --dry-run\n'
             '  python start.py --resplit-unused\n'
@@ -851,6 +871,8 @@ def parse_args():
     mode.add_argument('--custom-cpu', metavar='FILE', help="turn the custom CPU level on (a 5th button on the exhibition CPU level popup) with a settings file (.slgcpu, also the Slugout's), or replace its settings; writes main.dol and dt_na.dat in 3_Output_Dat; use with --cpu-level / --cpu-button (with --dry-run: check only)")
     mode.add_argument('--custom-cpu-off', action='store_true', help='turn the custom CPU level off: the stock popup and CPU code back')
     mode.add_argument('--custom-cpu-save', metavar='FILE', help='save the deployed custom CPU level settings into a settings file (.slgcpu)')
+    mode.add_argument('--bench', type=int, metavar='N', help='bench players: turn the bench on with N slots per team (1..7), or change it; use with --dh / --no-dh (default: with the designated hitter); writes main.dol and dt_na.dat in 3_Output_Dat')
+    mode.add_argument('--bench-off', action='store_true', help='bench players: turn the bench off')
     mode.add_argument('--custom-cpu-picture', action='store_true', help='read the custom CPU button picture (1_Input/_Icons/Custom_CPU_Button.png, drawn into 82x82) again and write it into the popup of the deployed level; without the file the button shows the Level 4 picture')
     mode.add_argument('--export', action='store_true', help='export all models from 1_Input to 2_Output_Assets')
     mode.add_argument('--export-icons', action='store_true', help="write each character's FrontIcon.png/SideIcon.png into its model folder in 2_Output_Assets")
@@ -881,6 +903,8 @@ def parse_args():
     parser.add_argument('--no-gear', action='store_true', help="--patch-slot of a model into a new ID: do not take the model's bats and gloves along")
     parser.add_argument('--no-trim', action='store_true', help='set-icon only: do not crop the transparent border before fitting')
     parser.add_argument('--cpu-level', type=int, choices=(4, 5, 6), help='custom-cpu only: the level column of the settings file to read (default: its only one, else 4)')
+    parser.add_argument('--dh', action='store_true', help='bench only: with the designated hitter (the default)')
+    parser.add_argument('--no-dh', action='store_true', help='bench only: without the designated hitter')
     parser.add_argument('--cpu-button', metavar='NAME', help='custom-cpu only: the button name, 1-25 characters (default: the file\'s, else the deployed one, else "Custom Level")')
     parser.add_argument('--report', metavar='FILE', help='apply-gameplay only: write the check as JSON into FILE (used by the GUI)')
     parser.add_argument('--focus', metavar='0xNN', help='stat-bridge-export only: the character the stat editor preselects')
@@ -917,6 +941,10 @@ def parse_args():
         parser.error(f'--dry-run can only be used with {", ".join(flags[:-1])} or {flags[-1]}.')
     if (args.cpu_level or args.cpu_button) and not args.custom_cpu:
         parser.error('--cpu-level and --cpu-button can only be used with --custom-cpu.')
+    if (args.dh or args.no_dh) and args.bench is None:
+        parser.error('--dh and --no-dh can only be used with --bench.')
+    if args.dh and args.no_dh:
+        parser.error('--dh and --no-dh exclude each other.')
     if args.report and not args.apply_gameplay:
         parser.error('--report can only be used with --apply-gameplay.')
     if args.equipment and not (args.patch_slot or args.clear_slot):

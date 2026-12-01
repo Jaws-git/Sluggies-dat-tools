@@ -19,6 +19,9 @@ the files in ``3_Output_Dat`` (the normal pipeline's output).
 * The custom CPU level (``CustomCpu/``) is read before the reset and rebuilt
   afterwards from its settings record (``CustomCpu/carry.py``), ``--remove``
   included.
+* The bench players (``Bench/``) are read before the reset and rebuilt
+  afterwards from the header of their section (``Bench/carry.py``), on the
+  select layout file the run just built; the custom CPU section follows theirs.
 * Stat edits (values that differ from what the roster itself writes, e.g.
   from the stat editor) are read before the reset and written onto the new
   layout by character ID (``StatEditor/carry.py``); removed IDs lose theirs.
@@ -55,6 +58,7 @@ import slogger  # noqa: E402
 
 try:
     from .. import gecko_compat
+    from ..Bench import carry as bench_carry
     from ..CustomCpu import carry as custom_cpu_carry
     from ..Dol import dolfile
     from ..GameOptions import game_options
@@ -64,6 +68,7 @@ try:
     from . import datfile, derive, manifest, model_dirs, reset, steps
 except ImportError:
     import gecko_compat
+    from Bench import carry as bench_carry
     from CustomCpu import carry as custom_cpu_carry
     from Dol import dolfile
     from GameOptions import game_options
@@ -191,6 +196,11 @@ def run(output_dir: str = OUTPUT_DIR, config_path: str | None = None, remove_onl
         custom_cpu = None
         stat_log.append(f'[custom CPU] not carried over: {exc}')
     try:
+        bench = bench_carry.detect(dolfile.DolImage(current))
+    except dolfile.DolError as exc:
+        bench = None
+        stat_log.append(f'[bench] not carried over: {exc}')
+    try:
         stat_edits = carry.detect(dolfile.DolImage(current), dolfile.DolImage(vanilla))
     except (bridge.BridgeError, dolfile.DolError) as exc:
         stat_edits = None
@@ -243,6 +253,13 @@ def run(output_dir: str = OUTPUT_DIR, config_path: str | None = None, remove_onl
     if gameplay:
         image = dolfile.DolImage(dol_bytes)
         log += [f'[gameplay] {line}' for line in gameplay_carry.apply(image, gameplay)]
+        dol_bytes = image.to_bytes()
+    if bench is not None:               # before the custom CPU level: that section is built behind the bench's
+        image = dolfile.DolImage(dol_bytes)
+        input_dat_path = os.path.join(input_dir, 'dt_na.dat')
+        log += [f'[bench] {line}' for line in bench_carry.apply(
+            image, dat, bench, dolfile.DolImage(vanilla), keep,
+            datfile.DatFile(input_dat_path) if os.path.isfile(input_dat_path) else None)]
         dol_bytes = image.to_bytes()
     if custom_cpu is not None:          # after the options: its swap table follows the outfield dive option
         image = dolfile.DolImage(dol_bytes)

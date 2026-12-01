@@ -521,6 +521,11 @@ class Env:
         """The keys of the game options that are on in the output ``main.dol`` (``GameOptions/game_options.detect``)."""
         return []
 
+    def bench(self) -> dict | None:
+        """The bench players' settings in the output ``main.dol`` (``{'slots': N, 'dh': bool}``, ``Bench/section
+        .detect``), None when the bench is off."""
+        return None
+
     def stat_edited(self, cid: int) -> str | None:
         """What stat edits the game holds for ``cid`` (``StatEditor/carry.CharacterEdits.text``), or None."""
         return None
@@ -2425,6 +2430,45 @@ def plan_game_option(item: str, env: Env) -> Plan:
     return plan
 
 
+def parse_bench(item: str) -> dict | None:
+    """The settings of a bench item: ``on:N:dh`` / ``on:N:nodh`` -> ``{'slots': N, 'dh': bool}``, ``off`` -> None."""
+    parts = (item or '').strip().lower().split(':')
+    if parts == ['off']:
+        return None
+    if len(parts) == 3 and parts[0] == 'on' and parts[1].isdigit() and parts[2] in ('dh', 'nodh'):
+        slots = int(parts[1])
+        if 1 <= slots <= BENCH_MAX_SLOTS:
+            return {'slots': slots, 'dh': parts[2] == 'dh'}
+    raise PlanError(f'{item!r} is not a bench item (on:N:dh, on:N:nodh with N 1..{BENCH_MAX_SLOTS}, or off)')
+
+
+def bench_text(settings: dict | None) -> str:
+    if settings is None:
+        return 'off'
+    return (f'{settings["slots"]} bench slot{"s" if settings["slots"] != 1 else ""} per team, designated hitter '
+            f'{"on" if settings["dh"] else "off"}')
+
+
+def plan_bench(item: str, env: Env) -> Plan:
+    """The chain step that turns the bench players on with the item's settings, or off (``--bench N --dh`` /
+    ``--bench-off``, one step per batch: ``plan_batch`` keeps the last); ``nothing`` when the game has it so."""
+    settings = parse_bench(item)
+    plan = Plan(BENCH, GAME_WIDE, None)
+    if env.bench() == settings:
+        plan.nothing = True
+        plan.notes.append(f'nothing to change: the bench players are {bench_text(settings)} already')
+        return plan
+    if settings is None:
+        plan.commands.append(('--bench-off',))
+    else:
+        plan.commands.append(('--bench', str(settings['slots']), '--dh' if settings['dh'] else '--no-dh'))
+    plan.effects[BENCH] = f'bench players {bench_text(settings)}'
+    if env.bench() is not None and settings is not None:
+        plan.notes.append('on a roster-built game a changed bench runs the roster again (the select layout is '
+                          'laid out anew)')
+    return plan
+
+
 def plan_item(pick: ItemPick, op: str = 'item') -> Plan:
     """The chain step that patches the item (``op`` ``stadium``: stadium) model ``pick`` as the CLI's plain patch
     does (``--patch FILE``), after its build check (``--patch FILE --validate-only``: a dry run of that patch)."""
@@ -2459,6 +2503,9 @@ ITEM = 'item'                                         # game-wide: an item model
 STADIUM = 'stadium'                                   # the same for a stadium model .sluggie
 MODEL_FILE_OPS = (ITEM, STADIUM)
 GAME_OPTION = 'game_option'                           # game-wide: a game option on / off (``on:KEY``); last per KEY
+BENCH = 'bench'                                       # game-wide: the bench players ``on:N:dh`` / ``on:N:nodh`` / ``off``;
+#                                                       the last edit wins (one ``--bench`` / ``--bench-off`` step)
+BENCH_MAX_SLOTS = 7                                   # Bench/layout.MAX_BENCH (test-pinned)
 # the game options that can be staged (GameOptions/game_options.OPTIONS keys, test-pinned)
 CLOSE_PLAY_LEVELS = tuple(range(0, 101, 10))         # game_options.CLOSE_PLAY_LEVELS (test-pinned)
 MERCY_RULE_LEVELS = tuple(r for r in range(1, 100) if r != 10)     # game_options.MERCY_RULE_LEVELS (test-pinned)
@@ -2477,7 +2524,7 @@ GAME_OPTION_TITLES = {'cpu_vs_cpu': 'CPU vs CPU', 'cpu_management': 'CPU vs CPU 
 # options that replace each other (game_options.Option.group): the last edit per group wins
 GAME_OPTION_GROUPS = {**{f'close_play_{p}': 'close_play' for p in CLOSE_PLAY_LEVELS},
                       **{f'mercy_rule_{r}': 'mercy_rule' for r in MERCY_RULE_LEVELS}}
-GAME_OPS = (STAT_EDITS, GAMEPLAY, ITEM, STADIUM, GAME_OPTION)
+GAME_OPS = (STAT_EDITS, GAMEPLAY, ITEM, STADIUM, GAME_OPTION, BENCH)
 STADIUM_CHUNKS = UntanglePolicy.STADIUM_DIRS      # Mario Stadium (7) .. Toy Field (16)
 GAME_WIDE = 0xFF                                      # the "id" of a stat edit: no character has it
 ORIGINS = ('user', 'bundled')
@@ -2567,6 +2614,7 @@ def parse_edits(data) -> list[Edit]:
                                 + ("the stat editor's edit file)" if item['op'] == STAT_EDITS
                                    else f'the {item["op"]} model .sluggie)' if item['op'] in MODEL_FILE_OPS
                                    else '"on:KEY" or "off:KEY")' if item['op'] == GAME_OPTION
+                                   else '"on:N:dh", "on:N:nodh" or "off")' if item['op'] == BENCH
                                    else 'a gameplay settings file, or "reset")'))
             edits.append(Edit(item['op'], GAME_WIDE, item['file'], checked=bool(item.get('checked')), index=n))
             continue
@@ -2787,6 +2835,15 @@ def merge_edits(edits: list[Edit], classify_fn=None, load_icon_fn=None, classify
                 refused.append((edit, str(exc)))
                 continue
             merged = [e for e in merged if not (e.op == GAME_OPTION and _option_slot(e.file) == slot)]
+            merged.append(edit)
+            continue
+        if edit.op == BENCH:
+            try:
+                parse_bench(edit.file)
+            except PlanError as exc:
+                refused.append((edit, str(exc)))
+                continue
+            merged = [e for e in merged if e.op != BENCH]
             merged.append(edit)
             continue
         if edit.op in MODEL_FILE_OPS:
@@ -3065,6 +3122,8 @@ def plan_batch(st: dict, config: dict, edits: list[Edit], env: Env, state_file: 
                 plan = plan_item(edit.item, edit.op)
             elif edit.op == GAME_OPTION:
                 plan = plan_game_option(edit.file, env)
+            elif edit.op == BENCH:
+                plan = plan_bench(edit.file, env)
             elif edit.op == COPY:
                 plan = plan_copy(st, current, config, edit.cid, edit.source, env, state_file, names_text)
                 if any(e.cid == edit.source for e in merged if e is not edit):
@@ -3147,5 +3206,8 @@ def plan_batch(st: dict, config: dict, edits: list[Edit], env: Env, state_file: 
     off = [c[2] for c in options if c[1] == '--off']
     if options:                                     # after the rebuild (which keeps the options the game has)
         batch.commands.append(('--game-options', *(('--on', *on) if on else ()), *(('--off', *off) if off else ())))
+    bench = [c for _edit, plan in batch.plans for c in plan.commands if c[0] in ('--bench', '--bench-off')]
+    if bench:                                       # last: it runs the roster again itself when it must
+        batch.commands.append(bench[-1])
     batch.commands.append(('--roster-state',))
     return batch

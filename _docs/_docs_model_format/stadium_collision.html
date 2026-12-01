@@ -4,7 +4,7 @@
 
 <body>
     <h1>Stadium collision files</h1>
-    <p>A stadium's collision is <strong>not in its model block</strong>. Each stadium directory holds a small separate collision file next to its models, and the ball, fielders and items test against it. Decoded from <code>main.dol</code> (US) and checked against every vanilla file, each of which parses to its last byte (2026-10-18). All values are big-endian. Nothing in the tools writes these files yet.</p>
+    <p>A stadium's collision is <strong>not in its model block</strong>. Each stadium directory holds a small separate collision file next to its models, and the ball, fielders and items test against it. Decoded from <code>main.dol</code> (US) and checked against every vanilla file, each of which parses to its last byte (2026-10-18). All values are big-endian. The tools read and write them (see <a href="#tools">Writing collision</a>).</p>
 
     <h2 id="tables">Which file a stadium loads</h2>
     <p>Two tables in <code>main.dol</code> have the same shape, <code>{u16 dir, u16 file[3]}</code> per stadium id, indexed by the time of day (variant 0, 1, 2): <code>0x806D99E0</code> names the collision file, <code>0x806D9980</code> the model file. Several variants can share one file.</p>
@@ -55,13 +55,21 @@ offset[i], i = 1..N:  region i's triangles, as a list of blocks:
         <tr><td>0xD</td><td>Flat ground at a radius of about 106 (the deck beyond the fence?)</td><td>Daisy Cruiser only</td></tr>
         <tr><td><strong>bit 0x80</strong></td><td><strong>Foul territory:</strong> set on every triangle whose centroid is outside the foul lines and on none inside</td><td>Every stadium</td></tr>
     </table>
-    <p>One ball check (<code>fn_8011688C</code>) treats types 2, 3, 5, 7, 8 and 0xD alike (solid: the ball stops or bounces). Other checks look at 0xD, 0xB and the range 0x20-0x36, which no stadium file contains. The per-type physics (bounce, sound) are not traced; the fence distance table, not the collision, decides home runs.</p>
+    <p>One ball check (<code>fn_8011688C</code>) treats types 2, 3, 5, 7, 8 and 0xD alike (solid: the ball stops or bounces). Other checks look at 0xD, 0xB and the range 0x20-0x36, which no stadium file contains. The per-type physics (bounce, sound) are not traced. <strong>The surface type decides home runs, not only the fence distance table</strong>: an added type-3 wall across Mario Stadium's outfield at half the fence distance turned every ball that hit it into a home run, while the same wall as type 2 sent balls back into play like the fence (Dolphin, 2026-10-18). Types 4, 5, 6, 0xC, 0xD and the foul bit on added triangles are untested.</p>
+    <p><strong>Added regions work, and one-sidedness holds in game</strong> (Dolphin, 2026-10-18): a ball hitting the front of the added type-2 wall bounced back, balls passed through its back, and high fly balls went over it. Whether fielders or runners test against the collision file was not visible (fielders showed no reaction; they track the ball).</p>
 
     <h2 id="special-cases">Special cases</h2>
     <ul>
         <li><strong>Toy Field</strong> (id 9): its tiles and objects have their own collision objects, which the query asks first (<code>*(r13-0x94)</code>, <code>fn_804CEEE8</code>).</li>
         <li><strong>Daisy Cruiser</strong> (id 7): the query rotates the collision by the ship's roll (angle from stadium object +0x1C, matrix from <code>fn_805A3744</code>, test in <code>fn_8038FF20</code>), so the collision follows the rocking ship.</li>
         <li>Nothing seen in the code caps the region or block counts: they are u16 fields, and the list of candidate regions is allocated per query.</li>
+    </ul>
+    <h2 id="tools">Writing collision</h2>
+    <ul>
+        <li><code>SluggiesTools/Hammerspace/StadiumCollision.py</code> parses and serializes the format (packed like vanilla: header, boxes, regions back to back, no padding); all 13 vanilla files round-trip byte for byte. A new region gets the exact file-space extent of its triangles as its box, like every vanilla box (flat boxes are fine: vanilla ground regions are flat in y).</li>
+        <li>The file is always rebuilt from the input DAT's vanilla file, so writing again replaces the earlier patch. A longer file goes to hammerspace and every DOL directory record that points at it is repointed; all variants of a stadium that share the file are covered by one write. <code>--unpatch</code> restores it.</li>
+        <li><strong>Added collision</strong>: each <code>StadiumCollision</code> entry in a <code>.sluggie</code> becomes one new region after the vanilla ones, which stay byte-identical. The surface type goes on every vertex; with territory <em>auto</em> the foul bit is set per triangle by its centroid, and <em>both sides</em> adds the reversed triangles.</li>
+        <li><strong>Edited vanilla collision</strong>: when the export carries the stadium's original colliders (<code>StadiumCollisionVanilla</code>, imported as wire objects), the patcher rebuilds the whole file from them (<code>StadiumCollisionReplace</code>): one region per vanilla region, new colliders after, and an empty result is refused. Triangles are joined back into strips (<code>stripify</code>), so unchanged parts come back as their vanilla strips; strips with mixed types are split. All 13 files give the same triangles, types and regions after this round trip, at 5-35 % more bytes (Yoshi Park day 34,104 -&gt; 45,304, 2026-10-18). Not yet tested in game.</li>
     </ul>
     <p>Query entry point for reference: <code>fn_804B8424(stadium, p0, p1, outPoint, outNormal, low7Only, scaleZ, ...)</code>; the segment matrix comes from <code>fn_8038F6C8</code>, and the result keeps the attribute at +0x44 and the normal at +0x30.</p>
 </body>

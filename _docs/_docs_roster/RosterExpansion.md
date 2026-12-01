@@ -586,6 +586,23 @@ in address order and refuses a data section grown into it. It is no roster
 data: `has_data` does not see it. `dol_hammerspace.cpu_slot` finds it;
 `DolHammerspace.set_cpu` sets or drops it.
 
+**A section for the bench players** (2026-11-30; tested in Dolphin
+2026-12-01).
+While the bench is on (`Bench/`, see `_docs/_docs_bench/Bench.md`), its data
+block and code are a text section of their own: magic `SLUGGIES BENCH\x01\x00`,
+at the next `0x1000` boundary behind the data section (`0x807C1000` without
+a roster), about 0x5000..0x6500 bytes for 1..7 slots. The custom CPU section
+then goes behind it (`DolHammerspace.cpu_base`), so the order of the file's
+tail is text, data, bench, custom CPU. Both are position-dependent and built
+after the roster steps, the bench first (`Bench/carry`, then
+`CustomCpu/carry`); `set_bench` refuses while a custom CPU section sits
+where the bench would end, so a bench deploy on a game with the custom level
+drops that section and builds it again behind the bench. `dol_hammerspace.
+bench_slot` finds it; the reset and `remove_sections` drop it with the others.
+The bench also appends a message to dir 121 file 4, which the custom CPU
+level's caption shares: `Roster/messages.py` reserves index `0x124` for the
+caption and `0x125` for "Substitute", whichever features are on.
+
 Two spare bytes of the text section's 0x20-byte marker, `0x807B7014` and
 `0x807B7015` (`dol_hammerspace.CUSTOM_CPU_FLAG`), are run-time flags of the
 custom CPU level: zero in the file, written by its match-start hook.

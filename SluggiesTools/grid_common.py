@@ -26,7 +26,8 @@ WRITING_FLAGS = frozenset({'--export', '--roster', '--patch', '--unpatch', '--re
                            '--set-char-voice', '--set-species-clip', '--set-stats',
                            '--set-icon', '--apply-slots', '--load-roster',
                            '--write-slot-blocks', '--write-slot-equipment', '--write-slot-animation',
-                           '--write-voice-pack', '--game-options', '--custom-cpu', '--custom-cpu-off'})
+                           '--write-voice-pack', '--game-options', '--custom-cpu', '--custom-cpu-off', '--bench',
+                           '--bench-off'})
 STAGED_CLIPS_REL = os.path.join('_gui', 'slot', 'staged_clips')   # encoded clips of pending species_clip edits
 UNNAMED = '-'
 CPU_VS_CPU_OPTIONS = ('cpu_vs_cpu', 'cpu_management')   # what the CPU vs CPU tab's button turns off (+ close plays)
@@ -87,7 +88,11 @@ GAME_OPTION_TITLES = {'cpu_vs_cpu': 'CPU vs CPU', 'cpu_management': 'CPU vs CPU 
                       'night_music': 'Day/night music themes', 'challenge_coins': 'Challenge mode 999 coins'}
 GAME_OPTION_GROUPS = {**{f'close_play_{p}': 'close_play' for p in CLOSE_PLAY_LEVELS},    # Roster/slot_plan
                       **{f'mercy_rule_{r}': 'mercy_rule' for r in MERCY_RULE_LEVELS}}    # (test-pinned)
-GAME_OPS = (STAT_EDITS, GAMEPLAY, ITEM, STADIUM, GAME_OPTION)
+BENCH = 'bench'                        # the bench players on ("on:N:dh" / "on:N:nodh") or off ("off"): game-wide,
+#                                        last edit wins (Roster/slot_plan, test-pinned)
+BENCH_TITLE = 'Bench players'
+BENCH_MAX_SLOTS, BENCH_DEFAULT_SLOTS = 7, 5           # Bench/layout (test-pinned)
+GAME_OPS = (STAT_EDITS, GAMEPLAY, ITEM, STADIUM, GAME_OPTION, BENCH)
 STAT_RESET = 'stat_reset'                     # clears one slot's stat edits (Roster/slot_plan, test-pinned)
 
 

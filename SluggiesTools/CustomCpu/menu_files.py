@@ -27,11 +27,12 @@ from PIL import Image
 try:
     from ..Icons import layout2d
     from ..Roster import dat_hammerspace as dhs
-    from ..Roster import names
+    from ..Roster import messages, names
     from . import engine
 except ImportError:
     from Icons import layout2d
     import dat_hammerspace as dhs
+    import messages
     import names
     from CustomCpu import engine
 
@@ -99,8 +100,8 @@ def decode_text(raw: bytes) -> str:
     return ''.join(out)
 
 
-def message_table(stock: bytes, button: str) -> bytes:
-    """A stock popup message table with the button's caption appended (message ``engine.MESSAGE``)."""
+def popup_message(stock: bytes, button: str) -> bytes:
+    """The button's caption: the colour prefix of the stock copy's All-Star caption, then the name."""
     msgs = names.messages(stock)
     if len(msgs) != engine.MESSAGE:
         raise MenuFileError(f'the popup message table has {len(msgs)} messages, expected {engine.MESSAGE}')
@@ -109,7 +110,22 @@ def message_table(stock: bytes, button: str) -> bytes:
         if not 0xE000 <= v <= 0xFEFF:
             break
         prefix += struct.pack('>H', v)
-    return names.build_table(msgs + [prefix + encode_name(button)])
+    return prefix + encode_name(button)
+
+
+def message_table(stock: bytes, button: str) -> bytes:
+    """A stock popup message table with the button's caption appended (message ``engine.MESSAGE``; the bench's
+    "Substitute" slot after it stays empty here: ``Roster/messages`` merges both when the bench is on)."""
+    return messages.table(stock, {messages.POPUP: popup_message(stock, button)})
+
+
+def _bench_builders(image) -> dict:
+    """The bench's message when the bench is on in ``image`` (``Roster/messages`` reserves its index)."""
+    try:
+        from ..Bench import section as bench_section
+    except ImportError:
+        from Bench import section as bench_section
+    return {messages.SUBSTITUTE: messages.substitute_message} if bench_section.is_on(image) else {}
 
 
 def load_picture(path: str | None = None):
@@ -161,53 +177,57 @@ def _stock(dat, vanilla, directory: int, file: int, lang: str, input_dat=None) -
 def apply_dat(image, dat, vanilla, button: str, reserved=(), input_dat=None) -> list[str]:
     """Build both files for ``button`` and route them in ``image`` (``dat``: the output's ``DatFile``, written
     at its flush). ``vanilla``: ``1_Input/main.dol``'s image. ``reserved``: more ranges the allocator must not
-    use (a roster run's kept routes). ``input_dat``: read the stock copies there instead. Returns log lines."""
-    log = []
+    use (a roster run's kept routes). ``input_dat``: read the stock copies there instead. The caption table goes
+    through ``Roster/messages`` with the bench's "Substitute" when the bench is on. Returns log lines."""
+    log = [f'custom CPU level: {line}' for line in messages.apply_dat(
+        image, dat, vanilla, {messages.POPUP: lambda stock: popup_message(stock, button), **_bench_builders(image)},
+        reserved, input_dat)]
     picture = load_picture()
-    for title, directory, file in FILES:
-        record = _record(image, directory, file)
-        words = dhs.read_record(image, record)
-        moved = 0
-        for lang in dhs.LANGS:
-            stock = _stock(dat, vanilla, directory, file, lang, input_dat)
-            try:
-                new = message_table(stock, button) if directory == MSG_DIR else picture_bank(stock, picture)
-            except (names.NameConfigError, layout2d.Layout2dError) as exc:
-                raise MenuFileError(f'{title} ({lang}): the stock copy in dt_na.dat cannot be read ({exc})') from exc
-            offset, length, _alloc = dhs.slot(words, lang)
-            if length == len(new) and dat.read(offset, length) == new:
-                continue
-            if offset >= dhs.BASE_SIZE:
-                dat.write(offset, bytes(length))             # our old copy
-            taken = [r for r in dhs.routed_ranges(image) if r != (offset, length)] + list(reserved)
-            at = dhs.allocate(dat, len(new), taken)
-            dat.write(at, new)
-            dhs.set_slot(words, lang, at, len(new))
-            dhs.write_record(image, record, words)
-            moved += 1
-        log.append(f'custom CPU level: {title} (dir {directory} file {file}): '
-                   + (f'{moved} language cop{"y" if moved == 1 else "ies"} written to DAT hammerspace' if moved
-                      else 'already in place')
-                   + ('' if directory == MSG_DIR else f'; the button shows {BUTTON_PICTURE}' if picture is not None
-                      else '; the button shows the Level 4 picture'))
+    title, directory, file = FILES[1]
+    record = _record(image, directory, file)
+    words = dhs.read_record(image, record)
+    moved = 0
+    for lang in dhs.LANGS:
+        stock = _stock(dat, vanilla, directory, file, lang, input_dat)
+        try:
+            new = picture_bank(stock, picture)
+        except layout2d.Layout2dError as exc:
+            raise MenuFileError(f'{title} ({lang}): the stock copy in dt_na.dat cannot be read ({exc})') from exc
+        offset, length, _alloc = dhs.slot(words, lang)
+        if length == len(new) and dat.read(offset, length) == new:
+            continue
+        if offset >= dhs.BASE_SIZE:
+            dat.write(offset, bytes(length))             # our old copy
+        taken = [r for r in dhs.routed_ranges(image) if r != (offset, length)] + list(reserved)
+        at = dhs.allocate(dat, len(new), taken)
+        dat.write(at, new)
+        dhs.set_slot(words, lang, at, len(new))
+        dhs.write_record(image, record, words)
+        moved += 1
+    log.append(f'custom CPU level: {title} (dir {directory} file {file}): '
+               + (f'{moved} language cop{"y" if moved == 1 else "ies"} written to DAT hammerspace' if moved
+                  else 'already in place')
+               + (f'; the button shows {BUTTON_PICTURE}' if picture is not None
+                  else '; the button shows the Level 4 picture'))
     return log
 
 
 def remove_dat(image, dat, vanilla) -> list[str]:
-    """Both files back to their ``1_Input`` records; our copies zeroed. Returns log lines."""
-    log = []
-    for title, directory, file in FILES:
-        record = _record(image, directory, file)
-        words = dhs.read_record(image, record)
-        stock_words = dhs.read_record(vanilla, _record(vanilla, directory, file))
-        if words == stock_words:
-            continue
-        for lang in dhs.LANGS:
-            offset, length, _alloc = dhs.slot(words, lang)
-            if offset >= dhs.BASE_SIZE and dhs.slot(stock_words, lang)[0] != offset and dat is not None:
-                dat.write(offset, bytes(length))
-        dhs.write_record(image, record, stock_words)
-        log.append(f'custom CPU level: {title} (dir {directory} file {file}) back to the stock copies')
+    """Both files back to their ``1_Input`` records (the caption table keeps the bench's message when the bench
+    is on); our copies zeroed. Returns log lines."""
+    log = [f'custom CPU level: {line}' for line in messages.apply_dat(image, dat, vanilla, _bench_builders(image))]
+    title, directory, file = FILES[1]
+    record = _record(image, directory, file)
+    words = dhs.read_record(image, record)
+    stock_words = dhs.read_record(vanilla, _record(vanilla, directory, file))
+    if words == stock_words:
+        return log
+    for lang in dhs.LANGS:
+        offset, length, _alloc = dhs.slot(words, lang)
+        if offset >= dhs.BASE_SIZE and dhs.slot(stock_words, lang)[0] != offset and dat is not None:
+            dat.write(offset, bytes(length))
+    dhs.write_record(image, record, stock_words)
+    log.append(f'custom CPU level: {title} (dir {directory} file {file}) back to the stock copies')
     return log
 
 

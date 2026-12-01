@@ -1016,24 +1016,40 @@ def remove(image: dolfile.DolImage, keys, vanilla: dolfile.DolImage | None = Non
     if hs is None or hs.has_data:
         return log
     engine = _custom_cpu()
+    bench = _bench()
     custom_cpu = engine.detect(image)       # its section goes with the others: carried like the options
+    deployed_bench = bench.detect(image)    # so does the bench's (its files in dt_na.dat stay as they are)
     still_on = [key for key in detect(image) if BY_KEY[key].hooks]     # plain patches don't live in the sections
     for key in still_on:
         _unhook(image, BY_KEY[key])
     if custom_cpu is not None:
         engine.unhook(image)
+    if deployed_bench is not None:
+        bench.unhook(image)
     dol_hammerspace.remove_sections(image)
     if still_on:
         apply(image, still_on)
+    if deployed_bench is not None:
+        bench.apply_dol(image, deployed_bench.settings, deployed_bench.elements, deployed_bench.message,
+                        deployed_bench.owns_layout)
     if custom_cpu is not None:
         engine.apply_dol(image, custom_cpu, vanilla.read if vanilla is not None else None)
-    if still_on or custom_cpu is not None:
-        log.append('unused option stubs removed (' + ' and '.join(
-            (['the options still on'] if still_on else []) + (['the custom CPU level'] if custom_cpu is not None
-                                                              else [])) + ' rebuilt)')
+    rebuilt = ((['the options still on'] if still_on else []) + (['the bench players'] if deployed_bench else [])
+               + (['the custom CPU level'] if custom_cpu is not None else []))
+    if rebuilt:
+        log.append('unused option stubs removed (' + ' and '.join(rebuilt) + ' rebuilt)')
     else:
         log.append('no option is on: the added DOL sections are removed and the arena start is stock again')
     return log
+
+
+def _bench():
+    """``Bench/section`` (imported late, like the custom CPU engine)."""
+    try:
+        from ..Bench import section
+    except ImportError:
+        from Bench import section
+    return section
 
 
 def _custom_cpu():

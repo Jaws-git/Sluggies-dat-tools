@@ -45,6 +45,15 @@ class PpcEncodingTests(unittest.TestCase):
         self.assertEqual(word(lambda a: a.blr()), 0x4E800020)
         self.assertEqual(word(lambda a: a.lbzx('r0', 'r3', 'r0')), 0x7C0300AE)
 
+    def test_bench_words(self):
+        """The instructions the bench players' code adds (checked against the Slugout patcher's encodings)."""
+        self.assertEqual(word(lambda a: a.extsh('r3', 'r3')), 0x7C630734)
+        self.assertEqual(word(lambda a: a.extsh('r27', 'r3')), 0x7C7B0734)
+        self.assertEqual(word(lambda a: a.lhax('r4', 'r4', 'r3')), 0x7C841AAE)
+        self.assertEqual(word(lambda a: a.lhax('r12', 'r11', 'r12')), 0x7D8B62AE)
+        self.assertEqual(word(lambda a: a.xor('r4', 'r4', 'r0')), 0x7C840278)
+        self.assertEqual(word(lambda a: a.extsb('r12', 'r12')), 0x7D8C0774)
+
     def test_update_loads_loop_branch_and_cache_words(self):
         self.assertEqual(word(lambda a: a.lbzu('r6', 1, 'r9')), 0x8CC90001)
         self.assertEqual(word(lambda a: a.stbu('r6', 1, 'r12')), 0x9CCC0001)

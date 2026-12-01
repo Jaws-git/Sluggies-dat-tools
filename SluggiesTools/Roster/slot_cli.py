@@ -226,6 +226,9 @@ class FileEnv(slot_plan.Env):
     def game_options(self):
         return state_cli.game_options.detect(self.image)
 
+    def bench(self):
+        return state_cli.read_bench(self.image)
+
     def _sound_archive_path(self):
         try:
             from . import runner

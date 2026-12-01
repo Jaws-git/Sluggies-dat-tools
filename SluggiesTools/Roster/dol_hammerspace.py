@@ -8,8 +8,10 @@ Layout (US ``main.dol``; P2/P10 of the character-expansion plan, external tool):
                          so its frame writes land just above it
   0x807B7000-TEXT_LIMIT  our text section (hook stubs)
   DATA_BASE-             our data section (tables), up to ARENA_LO_MAX
+  bench_base-            the bench players' section (``Bench/section.py``), when the bench is on: at the next
+                         ``BENCH_ALIGN`` boundary behind the data section
   cpu_base-              the custom CPU section (``CustomCpu/engine.py``), when that level is on: at the next
-                         ``CPU_ALIGN`` boundary behind the data section
+                         ``CPU_ALIGN`` boundary behind the data section, or behind the bench section
   arena low              end of the last section; OSInit takes it from four lis/addi pairs
 
 The game makes a fixed 15 MB MEM1 heap at arena low + 0x4006C, which must end
@@ -22,9 +24,11 @@ the last one stopped; the 12 bytes after it are zero (``CUSTOM_CPU_FLAG``
 uses two of the text marker's at run time). The sections are always the last bytes of the file;
 ``commit`` rewrites them and the arena constants together.
 
-The custom CPU section is position-dependent code built for its address, so it is always built last: a roster
-run drops it with the other sections (``reset``) and the custom CPU level puts it back after every roster step
-(``CustomCpu/carry``). Nothing else lives there, and it is no roster data (``has_data`` does not see it).
+The bench and custom CPU sections are position-dependent code built for their addresses, so they are built
+after the roster steps, the bench first: a roster run drops them with the other sections (``reset``) and the
+carries put them back (``Bench/carry``, then ``CustomCpu/carry``). Nothing else lives there, and neither is
+roster data (``has_data`` does not see them). ``set_bench`` refuses while a custom CPU section sits where the
+bench would end: the caller rebuilds that level afterwards (``CustomCpu/engine.apply_dol``).
 """
 
 import struct
@@ -47,6 +51,8 @@ TEXT_MAGIC = b'SLUGGIES ROSTER\x01'
 DATA_MAGIC = b'SLUGGIES ROSTER\x02'
 CPU_MAGIC = b'SLUGGIES CPUCODE'
 CPU_ALIGN = 0x1000
+BENCH_MAGIC = b'SLUGGIES BENCH\x01\x00'
+BENCH_ALIGN = 0x1000
 STOCK_ARENA_VALUES = (0x807B6E80, 0x807B4E80)
 # Two of the text marker's spare bytes (zero in the file, so zero at boot; ``commit`` writes them as zero) are
 # run-time flags of the custom CPU level (``CustomCpu/engine.py``): +0 "this match plays the custom level",
@@ -87,21 +93,35 @@ def set_arena_low(image: dolfile.DolImage, value: int) -> None:
         image.write_word(addi_site, (image.u32(addi_site) & 0xFFFF0000) | lo(value))
 
 
-def cpu_slot(image: dolfile.DolImage):
-    """The custom CPU section's slot, or None."""
+def _magic_slot(image: dolfile.DolImage, magic: bytes):
     for slot in image.header.used_slots:
-        if slot.address > DATA_BASE and slot.size >= MARKER_SIZE \
-                and image.read(slot.address, len(CPU_MAGIC)) == CPU_MAGIC:
+        if slot.address > DATA_BASE and slot.size >= MARKER_SIZE and image.read(slot.address, len(magic)) == magic:
             return slot
     return None
 
 
-class DolHammerspace:
-    """Our two sections in ``image``: allocate with ``code.put`` / ``data.put``, then ``commit``. ``cpu``: the
-    custom CPU section as ``(address, bytes)`` or None; set it with ``set_cpu``."""
+def cpu_slot(image: dolfile.DolImage):
+    """The custom CPU section's slot, or None."""
+    return _magic_slot(image, CPU_MAGIC)
 
-    def __init__(self, image: dolfile.DolImage, code: dolfile.Space, data: dolfile.Space, cpu=None):
-        self.image, self.code, self.data, self.cpu = image, code, data, cpu
+
+def bench_slot(image: dolfile.DolImage):
+    """The bench players' section's slot, or None."""
+    return _magic_slot(image, BENCH_MAGIC)
+
+
+def _extra_slots(image: dolfile.DolImage) -> list:
+    return [s for s in (image.section_at(TEXT_BASE), image.section_at(DATA_BASE), bench_slot(image), cpu_slot(image))
+            if s is not None]
+
+
+class DolHammerspace:
+    """Our two sections in ``image``: allocate with ``code.put`` / ``data.put``, then ``commit``. ``bench`` / ``cpu``:
+    the bench players' and the custom CPU section as ``(address, bytes)`` or None; set them with ``set_bench`` /
+    ``set_cpu``."""
+
+    def __init__(self, image: dolfile.DolImage, code: dolfile.Space, data: dolfile.Space, cpu=None, bench=None):
+        self.image, self.code, self.data, self.cpu, self.bench = image, code, data, cpu, bench
 
     @staticmethod
     def _load(image: dolfile.DolImage, base: int, magic: bytes) -> bytes | None:
@@ -124,9 +144,10 @@ class DolHammerspace:
             return None
         if text is None or data is None:
             raise HammerspaceError('only one of the two roster sections is present')
-        extra = cpu_slot(image)
+        def load(slot):
+            return None if slot is None else (slot.address, image.read(slot.address, slot.size))
         return cls(image, dolfile.Space(TEXT_BASE, TEXT_LIMIT, text), dolfile.Space(DATA_BASE, ARENA_LO_MAX, data),
-                   None if extra is None else (extra.address, image.read(extra.address, extra.size)))
+                   load(cpu_slot(image)), load(bench_slot(image)))
 
     @classmethod
     def create(cls, image: dolfile.DolImage) -> 'DolHammerspace':
@@ -155,9 +176,32 @@ class DolHammerspace:
         return len(self.data.blob) > MARKER_SIZE
 
     @property
+    def bench_base(self) -> int:
+        """Where the bench section goes: behind the data section as it is now."""
+        return dolfile.align_up(self.data.here, BENCH_ALIGN)
+
+    @property
+    def bench_end(self) -> int:
+        """The end of the bench section, or of the data section when there is none."""
+        return self.data.here if self.bench is None else self.bench[0] + len(self.bench[1])
+
+    @property
     def cpu_base(self) -> int:
-        """Where the custom CPU section goes: behind the data section as it is now."""
-        return dolfile.align_up(self.data.here, CPU_ALIGN)
+        """Where the custom CPU section goes: behind the data section (and the bench section) as they are now."""
+        return dolfile.align_up(self.bench_end, CPU_ALIGN)
+
+    def set_bench(self, payload: bytes | None) -> None:
+        """The bench section's contents behind its marker (built for ``bench_base + MARKER_SIZE``); None drops
+        the section. Written by ``commit``. Refused while the custom CPU section would end up inside it: that
+        level is built last, so its caller drops it first and deploys it again afterwards."""
+        if payload is None:
+            self.bench = None
+            return
+        base = self.bench_base
+        if self.cpu is not None and self.cpu[0] < dolfile.align_up(base + MARKER_SIZE + len(payload)):
+            raise HammerspaceError('the custom CPU section sits where the bench section would go; rebuild the '
+                                   'custom CPU level after the bench')
+        self.bench = (base, _marker(BENCH_MAGIC, MARKER_SIZE + len(payload)) + bytes(payload))
 
     def set_cpu(self, payload: bytes | None) -> None:
         """The custom CPU section's contents behind its marker (built for ``cpu_base + MARKER_SIZE``); None
@@ -167,7 +211,7 @@ class DolHammerspace:
 
     @property
     def arena_low(self) -> int:
-        end = self.data.here if self.cpu is None else max(self.data.here, self.cpu[0] + len(self.cpu[1]))
+        end = self.bench_end if self.cpu is None else max(self.bench_end, self.cpu[0] + len(self.cpu[1]))
         return dolfile.align_up(end)
 
     def commit(self) -> None:
@@ -175,18 +219,20 @@ class DolHammerspace:
         if self.arena_low > ARENA_LO_MAX:
             raise HammerspaceError(f'the added DOL sections would end at 0x{self.arena_low:08X}, past '
                                    f'0x{ARENA_LO_MAX:08X}')
-        if self.cpu is not None and self.cpu[0] < dolfile.align_up(self.data.here):
+        if self.bench is not None and self.bench[0] < dolfile.align_up(self.data.here):
+            raise HammerspaceError('the data section grew into the bench section; deploy the bench players again')
+        if self.cpu is not None and self.cpu[0] < dolfile.align_up(self.bench_end):
             raise HammerspaceError('the data section grew into the custom CPU section; deploy the custom CPU '
                                    'level again')
         self.code.write(TEXT_BASE, _marker(TEXT_MAGIC, len(self.code.blob)))
         self.data.write(DATA_BASE, _marker(DATA_MAGIC, len(self.data.blob)))
-        # Both sections are the file's tail: drop them (last first, so the file shrinks) and append anew.
-        old = [s for s in (self.image.section_at(TEXT_BASE), self.image.section_at(DATA_BASE),
-                           cpu_slot(self.image)) if s is not None]
-        for slot in sorted(old, key=lambda s: s.file_offset, reverse=True):
+        # The sections are the file's tail: drop them (last first, so the file shrinks) and append anew.
+        for slot in sorted(_extra_slots(self.image), key=lambda s: s.file_offset, reverse=True):
             self.image.remove_section(slot)
         self.image.add_section('text', TEXT_BASE, bytes(self.code.blob))
         self.image.add_section('data', DATA_BASE, bytes(self.data.blob))
+        if self.bench is not None:
+            self.image.add_section('text', *self.bench)
         if self.cpu is not None:
             self.image.add_section('text', *self.cpu)
         set_arena_low(self.image, self.arena_low)
@@ -202,6 +248,8 @@ class DolHammerspace:
     def summary(self) -> str:
         return (f'text 0x{TEXT_BASE:08X}-0x{self.code.here:08X} (0x{len(self.code.blob):X} of '
                 f'0x{TEXT_LIMIT - TEXT_BASE:X}), data 0x{DATA_BASE:08X}-0x{self.data.here:08X}, '
+                + ('' if self.bench is None else
+                   f'bench 0x{self.bench[0]:08X}-0x{self.bench[0] + len(self.bench[1]):08X}, ')
                 + ('' if self.cpu is None else
                    f'custom CPU 0x{self.cpu[0]:08X}-0x{self.cpu[0] + len(self.cpu[1]):08X}, ') +
                 f'arena low 0x{self.arena_low:08X} (limit 0x{ARENA_LO_MAX:08X})')
@@ -216,8 +264,7 @@ def remove_sections(image: dolfile.DolImage) -> bool:
         return False
     if hs.has_data:
         raise HammerspaceError('the roster sections hold roster data; reset the roster instead')
-    old = [s for s in (image.section_at(TEXT_BASE), image.section_at(DATA_BASE), cpu_slot(image)) if s is not None]
-    for slot in sorted(old, key=lambda s: s.file_offset, reverse=True):
+    for slot in sorted(_extra_slots(image), key=lambda s: s.file_offset, reverse=True):
         image.remove_section(slot)
     for site in inventory.group('arena_lo'):
         image.write_word(site.address, site.stock)

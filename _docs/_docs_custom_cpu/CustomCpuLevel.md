@@ -105,7 +105,12 @@ the popup picture bank.
   three language copies has 292 messages; ours is appended as message
   `0x124`: the colour prefix of that copy's own All-Star caption (message
   0xB1), then the button name. Encoding: printable ASCII as fullwidth forms
-  (U+FF01-FF5E), space as 0x0020, Latin-1 letters as themselves.
+  (U+FF01-FF5E), space as 0x0020, Latin-1 letters as themselves. Since
+  2026-11-30 the table goes through `Roster/messages.py`, which the bench
+  players share: `0x124` is always the caption, `0x125` the bench's
+  "Substitute"; with only the bench on, `0x124` is an empty message. Each
+  feature rebuilds the file with the other's message when the other is on,
+  so a deploy or removal of either leaves the file right for both.
 - **Picture**: dir 119 file 4, the popup picture bank. Row `0x68` (one past
   the stock rows) is added for the 5th button.
   - Stock buttons: 82 x 82 cells of one 512 x 1024 C8 image that texture

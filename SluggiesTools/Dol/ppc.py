@@ -156,7 +156,9 @@ class Asm:
     def divwu(self, rt, ra, rb): return self.word(x_form(rt, ra, rb, 459))
     def divw(self, rt, ra, rb): return self.word(x_form(rt, ra, rb, 491))
     def mr(self, ra, rs): return self.word(x_form(rs, ra, rs, 444))  # or ra,rs,rs
+    def xor(self, ra, rs, rb): return self.word(x_form(rs, ra, rb, 316))
     def extsb(self, ra, rs): return self.word(x_form(rs, ra, 0, 954))
+    def extsh(self, ra, rs): return self.word(x_form(rs, ra, 0, 922))
 
     def rlwinm(self, ra, rs, sh, mb, me):
         sh, mb, me = _field(sh, 5, 'rlwinm sh'), _field(mb, 5, 'rlwinm mb'), _field(me, 5, 'rlwinm me')
@@ -194,6 +196,7 @@ class Asm:
     def stwx(self, rs, ra, rb): return self.word(x_form(rs, ra, rb, 151))
     def lbzx(self, rt, ra, rb): return self.word(x_form(rt, ra, rb, 87))
     def lhzx(self, rt, ra, rb): return self.word(x_form(rt, ra, rb, 279))
+    def lhax(self, rt, ra, rb): return self.word(x_form(rt, ra, rb, 343))
     def lwzx(self, rt, ra, rb): return self.word(x_form(rt, ra, rb, 23))
     def stbx(self, rs, ra, rb): return self.word(x_form(rs, ra, rb, 215))
     def lfs(self, ft, d, ra): return self.word(d_form(48, ft, ra, d))

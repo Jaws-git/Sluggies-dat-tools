@@ -277,12 +277,26 @@ def read_gameplay(image: dolfile.DolImage, input_folder: str) -> dict:
             'missing': gameplay_read.missing_tables(image)}
 
 
+def read_bench(image: dolfile.DolImage) -> dict | None:
+    """The bench players' settings in ``image`` (``{'slots': N, 'dh': bool}``), None when off or unreadable."""
+    try:
+        from ..Bench import section as bench_section
+    except ImportError:
+        from Bench import section as bench_section
+    try:
+        deployed = bench_section.detect(image)
+    except dolfile.DolError:
+        return None
+    return None if deployed is None else deployed.settings.to_dict()
+
+
 def run(output_dir: str = OUTPUT_DIR) -> dict:
     image, dat = _open(output_dir)
     result = state.read_state(image, dat)
     add_vanilla_flags(result)
     state.clip_hashes(result, open_sound(output_dir))     # char_clips / clips: the custom clips' SHA-1s
     result['game_options'] = game_options.detect(image)   # keys of the options that are on (GUI status line)
+    result['bench'] = read_bench(image)                   # the bench players' settings, None when off
     result['stat_edits'] = read_stat_edits(image, input_dir(output_dir))
     result['sizes'] = read_sizes(image, input_dir(output_dir))
     result['gameplay'] = read_gameplay(image, input_dir(output_dir))

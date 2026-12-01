@@ -10,13 +10,13 @@ from typing import TYPE_CHECKING
 
 if __package__:
     from .grid_common import (
-        CLOSE_PLAY_GECKO, CLOSE_PLAY_LEVELS, CPU_VS_CPU_OPTIONS, GAME_OPTION, GAME_OPTION_GROUPS, GAME_WIDE,
-        MERCY_RULE_LEVELS, MERCY_RULE_STOCK, hex_id,
+        BENCH, BENCH_MAX_SLOTS, BENCH_TITLE, CLOSE_PLAY_GECKO, CLOSE_PLAY_LEVELS,
+        CPU_VS_CPU_OPTIONS, GAME_OPTION, GAME_OPTION_GROUPS, GAME_WIDE, MERCY_RULE_LEVELS, MERCY_RULE_STOCK, hex_id,
     )
 else:
     from grid_common import (
-        CLOSE_PLAY_GECKO, CLOSE_PLAY_LEVELS, CPU_VS_CPU_OPTIONS, GAME_OPTION, GAME_OPTION_GROUPS, GAME_WIDE,
-        MERCY_RULE_LEVELS, MERCY_RULE_STOCK, hex_id,
+        BENCH, BENCH_MAX_SLOTS, BENCH_TITLE, CLOSE_PLAY_GECKO, CLOSE_PLAY_LEVELS,
+        CPU_VS_CPU_OPTIONS, GAME_OPTION, GAME_OPTION_GROUPS, GAME_WIDE, MERCY_RULE_LEVELS, MERCY_RULE_STOCK, hex_id,
     )
 
 if TYPE_CHECKING:                      # annotations only: grid_pending imports this module
@@ -533,3 +533,85 @@ def player_heap_status(state) -> tuple[str, bool | None]:
     if big:
         text += f'; needs MEM2 at 128 MB in Dolphin, else +{PLAYER_HEAP_SAFE_KB} KB'
     return text, True
+
+
+# --------------------------------------------------------------------------
+# Bench players (Bench/: substitutes and a designated hitter; one ``bench`` edit, the last staged wins)
+# --------------------------------------------------------------------------
+
+BENCH_ENABLE = 'Enable bench players'
+BENCH_DISABLE = 'Disable bench players'
+BENCH_UNKNOWN = object()                     # the state says nothing about the bench (an older reader)
+BENCH_DISCARD = 'discard'                    # bench_change: back to what the game has, drop the pending edit
+
+
+def bench_settings(state):
+    """The bench the read found: ``{'slots': N, 'dh': bool}``, None when off, ``BENCH_UNKNOWN`` when the state does not
+    say (None or written by a reader without the bench)."""
+    if not state or 'bench' not in state:
+        return BENCH_UNKNOWN
+    return state.get('bench')
+
+
+def bench_edit(slots: int | None, dh: bool = True) -> dict:
+    """The pending edit that turns the bench on with ``slots`` per team (and the DH switch), or off (``slots``
+    None). Roster/slot_plan ``bench``: ``on:N:dh`` / ``on:N:nodh`` / ``off``."""
+    item = 'off' if slots is None else f'on:{int(slots)}:{"dh" if dh else "nodh"}'
+    return {'op': BENCH, 'id': hex_id(GAME_WIDE), 'file': item}
+
+
+def staged_bench(pending: 'PendingEdits | None'):
+    """The settings of the last pending bench edit (None: staged off), ``BENCH_UNKNOWN`` when none is staged."""
+    staged = BENCH_UNKNOWN
+    for e in (pending.edits if pending is not None else ()):
+        if e['op'] == BENCH:
+            parts = (e.get('file') or '').split(':')
+            staged = {'slots': int(parts[1]), 'dh': parts[2] == 'dh'} if len(parts) == 3 else None
+    return staged
+
+
+def _effective_bench(state, pending):
+    staged = staged_bench(pending)
+    return bench_settings(state) if staged is BENCH_UNKNOWN else staged
+
+
+def bench_button(state, pending=None) -> tuple[str, bool]:
+    """The on / off button's label and whether it enables (the pending edit counted)."""
+    effective = _effective_bench(state, pending)
+    return (BENCH_DISABLE, False) if isinstance(effective, dict) else (BENCH_ENABLE, True)
+
+
+def bench_change(state, pending, slots: int, dh: bool, on: bool | None = None):
+    """What a change of the Bench Players controls stages: ``on`` True / False from the on / off button, None
+    from the slot slider or the DH switch (they restage only while the bench is on or staged on). Returns the
+    edit to stage, ``BENCH_DISCARD`` when the wanted bench is what the game has (the pending edit goes), or None
+    when nothing changes."""
+    if on is None and not isinstance(_effective_bench(state, pending), dict):
+        return None
+    wanted = {'slots': max(1, min(BENCH_MAX_SLOTS, int(slots))), 'dh': bool(dh)} if on is not False else None
+    staged = staged_bench(pending)
+    if wanted == bench_settings(state):
+        return None if staged is BENCH_UNKNOWN else BENCH_DISCARD
+    if wanted == staged:
+        return None
+    return bench_edit(None) if wanted is None else bench_edit(wanted['slots'], wanted['dh'])
+
+
+def bench_text(settings) -> str:
+    if not isinstance(settings, dict):
+        return 'disabled'
+    return (f'{settings["slots"]} slot{"s" if settings["slots"] != 1 else ""} per team, '
+            f'{"with" if settings.get("dh", True) else "no"} designated hitter')
+
+
+def bench_status(state, pending=None) -> tuple[str, bool | None]:
+    """The status line of the Bench Players tab and whether the game has the bench on (None: not known); a
+    pending edit is named after it."""
+    current = bench_settings(state)
+    staged = staged_bench(pending)
+    suffix = '' if staged is BENCH_UNKNOWN else f' (pending: {bench_text(staged)})'
+    if current is BENCH_UNKNOWN:
+        return f'{BENCH_TITLE}: unknown' + suffix, None
+    if current is None:
+        return f'{BENCH_TITLE}: disabled' + suffix, False
+    return f'{BENCH_TITLE}: {bench_text(current)}' + suffix, True
