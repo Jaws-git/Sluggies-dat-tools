@@ -192,6 +192,42 @@ PITCHING_LIMITS = ((0, None), (0, None), (0, None), None, (0, None))
 CRASH_PAIR = ('fielding ability', 'baserunning ability')
 
 
+# -- value names and rules (editor.py v4.4: the dropdowns' lists and what its widget code knows) -----------------
+RIGHT_LEFT = ('Right', 'Left')
+NO_YES = ('No', 'Yes')
+DISABLED_ENABLED = ('Disabled', 'Enabled')
+CLASS_LIST = ('Balanced', 'Power', 'Speed', 'Technique')
+STAR_PITCH_LIST = ('Standard', 'Fireball', 'Tornado Ball', 'Barrel Ball', 'Banana Ball', 'Heart Ball', 'Flower Ball',
+                   'Phony Ball', 'Liar Ball', 'Rainbow Ball', 'Suction Ball', 'Killer Ball', 'Graffiti Ball')
+STAR_SWING_LIST = ('Standard', 'Fire Swing', 'Tornado Swing', 'Barrel Swing', 'Banana Swing', 'Heart Swing',
+                   'Flower Swing', 'Phony Swing', 'Liar Swing', 'Egg Swing', 'Cannon Swing', 'Breath Swing',
+                   'Graffiti Swing')
+FIELDING_ABILITIES_LIST = ('None', 'Super Dive', 'Super Jump', 'Tongue Catch', 'Suction Catch', 'Magical Catch',
+                           'Piranha Catch', 'Hammer Throw', 'Keeper Catch', 'Clamber', 'Ball Dash', 'Laser Beam',
+                           'Quick Throw')
+BASERUNNING_ABILITIES_LIST = ('None', 'Scatter Dive', 'Ink Dive', 'Angry Attack', 'Teleport', 'Spin Attack', 'Burrow',
+                              'Enlarge')
+STAR_PITCH_TYPE_LIST = ('None', 'Breaking Ball', 'Fastball', 'Change-Up')
+# The six trajectory groups (four ``traj_heights`` rows each). The game uses the first three; the names of the
+# spare ones are the editor's and can be changed there (the game stores no names).
+TRAJ_GROUP_LIST = ('Medium', 'High', 'Low', 'Group 3', 'Group 4', 'Group 5')
+TRAJ_GROUPS_USED = 3
+# The stats shown as a dropdown, by ``stats`` key: the stored value is the index of the name.
+CHOICES = {'pitching arm': RIGHT_LEFT, 'batting arm': RIGHT_LEFT, 'character class': CLASS_LIST, 'captain': NO_YES,
+           'star pitch': STAR_PITCH_LIST, 'star swing': STAR_SWING_LIST, 'fielding ability': FIELDING_ABILITIES_LIST,
+           'baserunning ability': BASERUNNING_ABILITIES_LIST, 'traj': TRAJ_GROUP_LIST, 'hit curve': DISABLED_ENABLED,
+           'star pitch type': STAR_PITCH_TYPE_LIST}
+CAPTAIN, STAR_SWING = 'captain', 'star swing'          # the star swing is only offered for a captain
+PRECHARGE_BELOW = 8                                    # pitching "charge" under 8: the pitch starts precharged
+# "Dev mode" lifts the input limits of these stats (editor ``devMode``) to their storage range.
+DEV_MODE_STATS = frozenset({10, 11, 12, 13, 14, 15, 16, 17, 22, 23, 24, 25, 28})
+# "Reverse stats" (editor ``reverseStats``): stat index -> the sum a value is mirrored at. ``traj`` (26) swaps High
+# and Low instead; after it Waluigi's charge size is set to 1 (``fixWalu``: the mirror gives him 0 there).
+REVERSE_SUMS = {2: 3, 4: 4, 10: 125, 11: 90, 12: 75, 13: 110, 14: 100, 15: 100, 16: 110, 17: 105, 18: 10, 19: 10,
+                20: 10, 21: 10, 22: 220, 23: 255, 24: 95, 28: 120}
+REVERSE_WALUIGI = (0x0B, 'charge size', 1)
+
+
 def _character_fields() -> tuple[Field, ...]:
     out = []
     for j, name in enumerate(keys(STATS_LIST)):
@@ -319,6 +355,27 @@ def limit_problem(f: Field, value) -> str | None:
         shown = f'{lo}-{hi}' if hi is not None else f'{lo} or more'
         return f"{value} is outside the stat editor's range ({shown})"
     return None
+
+
+def choices(f) -> tuple | None:
+    """The dropdown names of a character field (its stored value is the index), or None for a number."""
+    return CHOICES.get(f.name) if isinstance(f, Field) and f.group == 'stats' else None
+
+
+def value_text(f, value) -> str:
+    """``value`` as the tab and the change lines show it: a dropdown's name where it has one, else the number."""
+    names = choices(f)
+    if names is not None and isinstance(value, int) and not isinstance(value, bool) and 0 <= value < len(names):
+        return names[value]
+    return str(short(value))
+
+
+def input_limits(f: Field, dev_mode: bool = False) -> tuple | None:
+    """The range the tab's input accepts for ``f`` (low, high; None: open): the editor's, or with ``dev_mode`` the
+    storage range for the stats it unlocks."""
+    if dev_mode and f.group == 'stats' and f.index in DEV_MODE_STATS:
+        return KINDS[f.kind][1], KINDS[f.kind][2]
+    return f.limits
 
 
 def character_field(group: str, name: str) -> Field:

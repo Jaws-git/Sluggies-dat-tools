@@ -25,6 +25,7 @@ import slogger as _slogger
 _slogger.configure()
 
 import drawlist
+import BuildStage
 import HammerspaceHelper as hh
 import RouteOps
 import LodPartnerGuard
@@ -586,7 +587,12 @@ def main(argv=None) -> int:
             source='hammerspace.main',
         )
         if not _build.validation_report['valid']:
-            raise ValueError('assembled model block failed validation')
+            _errors = _build.validation_report.get('errors') or []
+            with BuildStage.stage(BuildStage.BLOCK_CHECK):
+                raise ValueError('assembled model block failed validation'
+                                 + (f': {"; ".join(map(str, _errors[:3]))}' if _errors else '')
+                                 + (f' (+{len(_errors) - 3} more, see the validation report above)'
+                                    if len(_errors) > 3 else ''))
         _partner_block = None
         if _args.lod_partner_block is not None:
             with open(_args.lod_partner_block, 'rb') as _file_handle:
@@ -611,19 +617,19 @@ def main(argv=None) -> int:
                 source='hammerspace.main')
         elif _args.dry_run:
             if _target is not None:
-                CheckTarget(_build, _target)
-            CheckLodPartner(_build, _target, _partner_block)
-            PreviewLodTextureSync(_build, _target)
+                with BuildStage.stage(BuildStage.TARGET):
+                    CheckTarget(_build, _target)
+            with BuildStage.stage(BuildStage.LOW_MODEL):
+                CheckLodPartner(_build, _target, _partner_block)
+                PreviewLodTextureSync(_build, _target)
             _slogger.info('Dry run complete; output DAT, DOL, and FST were not modified.', source='hammerspace.main')
         else:
-            WriteModelBlock(_build, _model_name, output_offset=_args.output_offset, target=_target,
-                            partner_block=_partner_block)
+            with BuildStage.stage(BuildStage.WRITE):
+                WriteModelBlock(_build, _model_name, output_offset=_args.output_offset, target=_target,
+                                partner_block=_partner_block)
     except Exception as _exc:      # whatever a builder raises (struct.error, IndexError, ...) ends here
-        _slogger.error(
-            f'Hammerspace operation failed | Model: {_model_name} | '
-            f'{type(_exc).__name__}: {_exc}',
-            source='hammerspace.main',
-        )
+        # the part of the model that failed and, for a known cause, what to do (BuildStage)
+        _slogger.error(BuildStage.failure_line(_model_name, _exc), source='hammerspace.main')
         return 1
 
     return 0

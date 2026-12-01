@@ -730,6 +730,51 @@ def gameplay_dialog(state: dict | None, plan: dict | None, code: int, output: st
     return dialog
 
 
+STATS_DIALOG_NOTES = 14                                # change lines the stat values dialog shows
+
+
+def stats_dialog(state: dict | None, plan: dict | None, code: int, output: str, item: str) -> SlotDialog:
+    """The confirm dialog of a stat values item (``stats:<file>``, the Stat Editor tab's Stage) after its staging
+    check (the pending edits plus this one, in place of the tab's earlier item): what it changes, the warnings
+    (skipped characters, values outside the usual ranges, both abilities) and the verdict. ``can_apply`` only when
+    the whole check passed and the item is planned."""
+    dialog = SlotDialog('Stage the stat values?')
+    lines = dialog.lines
+    error = error_message(output)
+    if plan is None or plan['refused']:
+        dialog.title = 'Stat values: refused'
+        if plan is None:
+            error = error.removeprefix('refused, nothing written: ')
+            lines.append((f'Refused: {error or f"the planner failed (exit code {code})"}', ERROR))
+        else:
+            lines += _refused_lines(state or {}, plan, GAME_WIDE)
+            if any((r.get('edit') or {}).get('file') != item for r in plan['refused']):
+                lines.append(('A pending edit no longer fits the game files: discard it first.', TEXT))
+        lines.append(('Nothing was staged.', TEXT))
+        return dialog
+    section = next((s for s in reversed(plan['edits']) if s['action'] == STAT_EDITS
+                    and (s.get('edit') or {}).get('file') == item), None)
+    if section is None:
+        dialog.title = 'Stat values: nothing to change'
+        lines.append(('The game holds these values already. Nothing was staged.', TEXT))
+        return dialog
+    lines.append((f'Changes: {(section.get("effects") or {}).get(STAT_EDITS) or "changed values"}', OK))
+    notes = section['notes']
+    lines += [(f'- {note}', TEXT) for note in notes[:STATS_DIALOG_NOTES]]
+    if len(notes) > STATS_DIALOG_NOTES:
+        lines.append((f'- ... and {len(notes) - STATS_DIALOG_NOTES} more lines', TEXT))
+    own = {w for s in plan['edits'] for w in s.get('warnings') or []}
+    lines += [(f'Warning: {warning}', WARN) for warning in section['warnings']]
+    lines += [(f'Warning: {warning}', WARN) for warning in plan.get('warnings') or [] if warning not in own]
+    if code != 0:
+        lines.append((f'Check failed: {error or f"exit code {code}"}. Nothing was staged.', ERROR))
+        return dialog
+    lines.append(('Checks passed: known characters and fields, every value fits. Nothing written yet: "Patch Game" '
+                  'writes the pending edits.', OK))
+    dialog.can_apply = True
+    return dialog
+
+
 def chemistry_dialog(state: dict | None, plan: dict | None, code: int, output: str, item: str) -> SlotDialog:
     """The confirm dialog of a chemistry item (``chemistry:<file>``, the Chemistry tab's Stage) after its staging
     check (the pending edits plus this one): what it changes, the warnings (skipped pairs, values another pending

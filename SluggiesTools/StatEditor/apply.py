@@ -40,6 +40,16 @@ has them (no hash check): a pair with an ID the roster no longer has is
 skipped with a warning; a value outside 0-2, a character paired with itself or
 a pair listed twice refuses the item.
 
+``Stats`` steps (``stats:<file>``, from the GUI's Stat Editor tab, format
+``sluggies-stat-values`` v1) hold values by character ID and field key, in the
+shape of an edit file without its hash: ``{"characters": {"0xNN": {"stats":
+{...}, "pitching": {...}, "size": {...}, "chemistry": {"0xMM": value}}},
+"globals": {table: {row: {column: value}}}}``. Chemistry is directional (the
+row ID towards the column ID). They fit any DOL (no hash check): a character
+the roster no longer has is skipped with a warning, as is a chemistry value
+towards one. The ``star_boost`` table is refused: the gameplay settings are
+its only writer (``carry.GAMEPLAY_TABLES``).
+
 Where a later step replaces a chemistry value an earlier step of another kind
 set, and a ``Chemistry`` step is one of the two, ``prepare`` says so in its
 warnings (last change wins, never silently).
@@ -129,7 +139,38 @@ class Chemistry:
         return f'{CHEMISTRY_PREFIX}{self.path}'
 
 
-STEPS = (Reset, Copy, Chemistry)
+STATS_PREFIX = 'stats:'
+STATS_FORMAT = 'sluggies-stat-values'
+STATS_VERSION = 1
+
+
+@dataclass(frozen=True)
+class Stats:
+    """A step that sets values by ID and field key (``stats:<file>``, module docstring); ``doc`` once it is read."""
+    path: str
+    doc: dict | None = None
+
+    @property
+    def item(self) -> str:
+        return f'{STATS_PREFIX}{self.path}'
+
+
+STEPS = (Reset, Copy, Chemistry, Stats)
+FILE_STEPS = {COPY_PREFIX: Copy, CHEMISTRY_PREFIX: Chemistry, STATS_PREFIX: Stats}
+
+
+def stats_document(characters: dict | None = None, globals_: dict | None = None, **extra) -> dict:
+    """The ``sluggies-stat-values`` file for ``characters`` (``{ID: {group: {key: value}}}``, IDs as numbers,
+    chemistry keys too) and ``globals_`` (``{table: {row: {column: value}}}``); ``extra``: further top-level keys."""
+    out = {'format': STATS_FORMAT, 'version': STATS_VERSION}
+    out.update(extra)
+    out['characters'] = {
+        _hex(cid): {group: {(_hex(k) if group == 'chemistry' and isinstance(k, int) else k): v
+                            for k, v in values.items()} for group, values in groups.items() if values}
+        for cid, groups in sorted((characters or {}).items()) if any(groups.values())}
+    out['globals'] = {table: {row: dict(columns) for row, columns in rows.items() if columns}
+                      for table, rows in (globals_ or {}).items() if any(rows.values())}
+    return out
 
 
 def chemistry_document(pairs: dict) -> dict:
@@ -167,13 +208,12 @@ def chemistry_pairs(doc, label: str = 'the chemistry file') -> dict[tuple[int, i
     return out
 
 
-def parse_item(text: str) -> 'Reset | Copy | Chemistry | str':
+def parse_item(text: str) -> 'Reset | Copy | Chemistry | Stats | str':
     """A command-line item: ``reset:0xNN`` gives a ``Reset``, ``copy:<file>`` a ``Copy``, ``chemistry:<file>`` a
-    ``Chemistry``, anything else is an edit file's path."""
-    if text.lower().startswith(COPY_PREFIX):
-        return Copy(text[len(COPY_PREFIX):])
-    if text.lower().startswith(CHEMISTRY_PREFIX):
-        return Chemistry(text[len(CHEMISTRY_PREFIX):])
+    ``Chemistry``, ``stats:<file>`` a ``Stats``, anything else is an edit file's path."""
+    for prefix, step in FILE_STEPS.items():
+        if text.lower().startswith(prefix):
+            return step(text[len(prefix):])
     if not text.lower().startswith(RESET_PREFIX):
         return text
     return Reset(_id(text[len(RESET_PREFIX):], text))
@@ -196,12 +236,12 @@ class Prepared:
         return sum(1 for c in self.changes if c.who is None)
 
 
-def load_item(text: str) -> 'Reset | Copy | Chemistry | dict':
+def load_item(text: str) -> 'Reset | Copy | Chemistry | Stats | dict':
     """``parse_item`` with the item's file read: the document ``prepare`` takes."""
     parsed = parse_item(text)
     if isinstance(parsed, Reset):
         return parsed
-    if isinstance(parsed, (Copy, Chemistry)):
+    if isinstance(parsed, (Copy, Chemistry, Stats)):
         return type(parsed)(parsed.path, read_file(parsed.path))
     return read_file(parsed)
 
@@ -245,6 +285,22 @@ def _check_header(doc: dict, sha1: str, label: str) -> None:
     for key, kind in (('characters', dict), ('globals', dict)):
         if not isinstance(doc.get(key, {}), kind):
             raise EditFileError(f'{label}: "{key}" is not an object')
+
+
+def _check_stats_header(doc, label: str) -> None:
+    if not isinstance(doc, dict) or doc.get('format') != STATS_FORMAT:
+        found = doc.get('format') if isinstance(doc, dict) else None
+        raise EditFileError(f'{label} is not a stat values file (format {found!r})')
+    if doc.get('version') != STATS_VERSION:
+        raise EditFileError(f'{label} has format version {doc.get("version")!r}; this Sluggies Tools reads version '
+                            f'{STATS_VERSION}: update Sluggies Tools')
+    for key, kind in (('characters', dict), ('globals', dict)):
+        if not isinstance(doc.get(key, {}), kind):
+            raise EditFileError(f'{label}: "{key}" is not an object')
+    for table in doc.get('globals') or {}:
+        if table in carry.GAMEPLAY_TABLES:
+            raise EditFileError(f'{label}, globals.{table}: this table belongs to the gameplay settings (Gameplay '
+                                'tab); a stat values file cannot set it')
 
 
 def _value(spec: fields.Value, value, where: str):
@@ -377,8 +433,12 @@ def _replaced(earlier: Change, earlier_doc, later: Change, later_doc, names: dic
                     f'{_origin(later_doc)}\'s {new}')
 
 
-def _parse(doc: dict, placer: _Placer, label: str) -> dict[int, Change]:
+def _parse(doc: dict, placer: _Placer, label: str, notes: list[str] | None = None,
+           names: dict | None = None) -> dict[int, Change]:
+    """The changes of an edit document. With ``notes`` (a ``Stats`` step) a character the roster lacks is skipped
+    and noted there, instead of refusing the document."""
     out: dict[int, Change] = {}
+    gone: dict[int, int] = {}                          # missing ID -> values skipped for it
 
     def put(change: Change, where: str):
         earlier = out.get(change.address)
@@ -390,9 +450,13 @@ def _parse(doc: dict, placer: _Placer, label: str) -> dict[int, Change]:
 
     for text, groups in (doc.get('characters') or {}).items():
         where = f'{label}, {text}'
-        cid = placer.character(text, where)
         if not isinstance(groups, dict):
             raise EditFileError(f'{where}: not an object of groups')
+        if notes is not None and _id(text, where) not in placer.present:
+            gone[_id(text, where)] = gone.get(_id(text, where), 0) + sum(
+                len(v) for v in groups.values() if isinstance(v, dict))
+            continue
+        cid = placer.character(text, where)
         for group, values in groups.items():
             if group not in GROUPS:
                 raise EditFileError(f'{where}: unknown group {group!r} (known: {", ".join(GROUPS)})')
@@ -401,6 +465,9 @@ def _parse(doc: dict, placer: _Placer, label: str) -> dict[int, Change]:
             for key, value in values.items():
                 at = f'{where}, {group}.{key}'
                 if group == 'chemistry':
+                    if notes is not None and _id(key, at) not in placer.present:
+                        gone[_id(key, at)] = gone.get(_id(key, at), 0) + 1
+                        continue
                     other = placer.character(key, at)
                     put(placer.chemistry_change(cid, other, _value(fields.CHEMISTRY, value, at)), at)
                     continue
@@ -426,6 +493,9 @@ def _parse(doc: dict, placer: _Placer, label: str) -> dict[int, Change]:
                     raise EditFileError(f'{label}: {exc}') from None
                 at = f'{where}[{row!r}][{column!r}]'
                 put(placer.global_change(g, _value(g, value, at)), at)
+    for cid, count in sorted(gone.items()):
+        notes.append(f'{label}: {count} value{"s" if count != 1 else ""} for {_who(cid, names or {})} '
+                     f'{"are" if count != 1 else "is"} skipped: it is not in this roster')
     return out
 
 
@@ -486,6 +556,9 @@ def prepare(image: dolfile.DolImage, documents: list, labels: list[str] | None =
                 found = _parse_copy(doc, placer, label)
             elif isinstance(doc, Chemistry):
                 found = _parse_chemistry(doc, placer, label, notes, names)
+            elif isinstance(doc, Stats):
+                _check_stats_header(doc.doc, label)
+                found = _parse(doc.doc, placer, label, notes, names)
             else:
                 found = _parse(doc, placer, label)
         except bridge.BridgeError as exc:
@@ -525,7 +598,7 @@ def describe(prepared: Prepared, names: dict | None = None) -> list[str]:
             parts = []
         current = key
         label = _who(int(c.key, 16), names) if c.group == 'chemistry' else c.key
-        parts.append(f'{label} {short(c.before)} -> {short(c.after)}')
+        parts.append(f'{label} {fields.value_text(c.field, c.before)} -> {fields.value_text(c.field, c.after)}')
     if parts:
         lines.append(f'{_who(current[0], names)}: {current[1]}: ' + ', '.join(parts))
     return lines

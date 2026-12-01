@@ -2303,23 +2303,33 @@ def is_chemistry_item(item: str | None) -> bool:
     return bool(item) and item.lower().startswith(CHEMISTRY_PREFIX)
 
 
+STATS_PREFIX = 'stats:'                               # StatEditor/apply.STATS_PREFIX (test-pinned)
+
+
+def is_stats_item(item: str | None) -> bool:
+    return bool(item) and item.lower().startswith(STATS_PREFIX)
+
+
 def plan_stat_edits(path: str, env: Env, after_items: bool = False) -> Plan:
     """The chain step that writes the stat edit file at ``path`` (``--apply-stat-edits``, merged by ``plan_batch``);
     ``nothing`` when the game holds its values already. ``path`` may be a ``chemistry:<file>`` item (the Chemistry
-    tab's pairs: no hash check, both directions written); that one is kept with ``after_items`` even when the game
-    holds its values, since an earlier staged stat item may change them first (last change wins)."""
+    tab's pairs: both directions written) or a ``stats:<file>`` item (the Stat Editor tab's values by ID and field
+    key); neither has a hash check, and both are kept with ``after_items`` even when the game holds their values,
+    since an earlier staged stat item may change them first (last change wins)."""
     check = env.stat_edits(path)
     plan = Plan('stat_edits', GAME_WIDE, None)
-    chemistry = is_chemistry_item(path)
-    if check.summary is None and not (chemistry and after_items):
+    chemistry, stats = is_chemistry_item(path), is_stats_item(path)
+    if check.summary is None and not ((chemistry or stats) and after_items):
         plan.nothing = True
         plan.notes.append('nothing to change: the game holds these chemistry values already' if chemistry else
+                          'nothing to change: the game holds these stat values already' if stats else
                           f'nothing to change: the game holds the values of {os.path.basename(path)} already')
         return plan
     if check.summary is None:
         plan.commands.append(('--apply-stat-edits', path))
         plan.warnings += check.warnings
-        plan.effects['stat_edits'] = 'chemistry values (set again after the earlier stat edits)'
+        plan.effects['stat_edits'] = (('chemistry' if chemistry else 'stat')
+                                      + ' values (set again after the earlier stat edits)')
         return plan
     plan.commands.append(('--apply-stat-edits', path))
     plan.notes += check.lines

@@ -10,6 +10,8 @@ import struct
 from dataclasses import dataclass, replace
 
 import slogger as _slogger
+import BuildStage
+from BuildStage import stage
 import HammerspaceHelper as hh
 import UntangledTextures
 import UntanglePolicy
@@ -301,7 +303,8 @@ def _check_mode_requirements(model: dict, modes: SectionModes, texture_plan, slu
     if modes.tex == 'build' and texture_plan is None and (
         model.get('ReimportTextures') or model.get('AdditionalTextureDescriptors')
     ):
-        _merge_duplicate_texture_additions(model, sluggie_path)
+        with stage(BuildStage.TEXTURES):         # reads the PNGs
+            _merge_duplicate_texture_additions(model, sluggie_path)
     return rigid_rebuild_indices, skinned_rebuild
 
 
@@ -566,16 +569,24 @@ def BuildModelBlock(
     """
     embedded_donor = donor_entry(data['SluggiesModel'])
     modes = section_modes or SectionModes()
-    _validate_section_modes(modes)
-
     model = data['SluggiesModel']
-    _validate_hammerspace_contract(model, modes)
-    _validate_bone_hierarchy_edited(model)
-    _validate_skin_bones(model)
-    _validate_custom_submeshes(model)
-    _validate_rigid_rebuilds(model)
-    _validate_skinned_rebuild(model)
-    rigid_rebuild_indices, skinned_rebuild = _check_mode_requirements(model, modes, texture_plan, sluggie_path)
+    # Each step runs in a BuildStage.stage: a failure names the part of the model it was building.
+    with stage(BuildStage.SETTINGS):
+        _validate_section_modes(modes)
+        _validate_hammerspace_contract(model, modes)
+    with stage(BuildStage.SKELETON):
+        _validate_bone_hierarchy_edited(model)
+    with stage(BuildStage.SKIN_WEIGHTS):
+        _validate_skin_bones(model)
+    with stage(BuildStage.ADDED_MESHES):
+        _validate_custom_submeshes(model)
+    with stage(BuildStage.EDITED_MESHES):
+        _validate_rigid_rebuilds(model)
+    with stage(BuildStage.BODY_MESH):
+        _validate_skinned_rebuild(model)
+    with stage(BuildStage.SETTINGS):
+        rigid_rebuild_indices, skinned_rebuild = _check_mode_requirements(
+            model, modes, texture_plan, sluggie_path)
     # Facial poses (ptr7) address vertices by index, and a rebuilt submesh
     # has a new vertex order. With ``FacialPoses`` in the rebuild the section
     # is rebuilt for that order (body and, since 2026-10-10,
@@ -585,22 +596,28 @@ def BuildModelBlock(
     # submeshes that are not rebuilt are untouched.
     clear_facial_pointer = skinned_rebuild and _SKINNED_REBUILD_SUBMESH in _facial_pose_submeshes(model)
     facial_rebuilders: dict = {}
-    route = _resolve_donor_route(model, carry_live_members, embedded_donor)
+    with stage(BuildStage.READ):
+        route = _resolve_donor_route(model, carry_live_members, embedded_donor)
     donor = route.donor
 
-    position_edits = _position_edits(model) if modes.gpl == 'build' else []
-    if modes.gpl == 'build':
-        rebuild_surface_assignments(data)
-        rebuild_edited_uvs(data)
-        apply_desired_texture_assignments(data)
-    parsed = ParseSluggie(data, [index for index, _, _ in position_edits])
+    with stage(BuildStage.MATERIALS):
+        position_edits = _position_edits(model) if modes.gpl == 'build' else []
+        if modes.gpl == 'build':
+            rebuild_surface_assignments(data)
+            rebuild_edited_uvs(data)
+            apply_desired_texture_assignments(data)
+    with stage(BuildStage.READ):
+        parsed = ParseSluggie(data, [index for index, _, _ in position_edits])
     if getattr(parsed, 'custom_submeshes', None) and modes.gpl != 'build':
-        raise ValueError("CustomSubmeshes require SectionModes.gpl='build'")
+        with stage(BuildStage.SETTINGS):
+            raise ValueError("CustomSubmeshes require SectionModes.gpl='build'")
     if modes.tex == 'build':
-        texture_plan = _resolve_texture_plan(model, sluggie_path, tex_png_overrides, texture_plan)
-    gpl_bytes, body_facial_rebuilt = _build_gpl_section(
-        data, parsed, modes, donor, texture_plan, sluggie_path,
-        position_edits, rigid_rebuild_indices, skinned_rebuild, facial_rebuilders)
+        with stage(BuildStage.TEXTURES):
+            texture_plan = _resolve_texture_plan(model, sluggie_path, tex_png_overrides, texture_plan)
+    with stage(BuildStage.MESHES):
+        gpl_bytes, body_facial_rebuilt = _build_gpl_section(
+            data, parsed, modes, donor, texture_plan, sluggie_path,
+            position_edits, rigid_rebuild_indices, skinned_rebuild, facial_rebuilders)
     if body_facial_rebuilt:
         clear_facial_pointer = False
 
@@ -610,31 +627,35 @@ def BuildModelBlock(
     # relocation) or the rebuild route (BoneHierarchyEdited present -- new
     # leaf bones change the section's length, so it can no longer be a fixed
     # verbatim clone) on its own.
-    act_bytes = BuildACTBoneHierarchy(data, donor)
-    root_scale_applied = _root_scale_changes_act(data, donor)
-    if modes.tex == 'build':
-        tex_bytes = BuildTEX(parsed, texture_plan, donor)
-    else:
-        tex_bytes = CloneTEX(donor)
-    if modes.skn == 'build':
-        skn_bytes = BuildSKNSkinningData(parsed)
-    else:
-        skn_bytes = CloneSKN(donor)
-    # Bind-pose vertex scaling: apply the model's
-    # RootBoneScaleEdited factors to the SKN bind-pose data. Covers both build
-    # mode (freshly built SKN) and clone mode (verbatim SKN clone) since both
-    # produce the same SKN section layout. No-op when the model has no
-    # non-uniform scale.
-    bind_pose_factors = _root_scale.resolve_bind_pose_scale(model)
-    if bind_pose_factors is not None and skn_bytes:
-        skn_bytes = _scale_skn_bind_pose(skn_bytes, bind_pose_factors)
-        _slogger.info(
-            f'[SKN] bind-pose scaled by {bind_pose_factors} '
-            f'(RootBoneScaleEdited)',
-            source='hammerspace.main',
-        )
-    trailing_bytes, original_trailing_offset, parsed_trailing_sections = _build_trailing_sections(
-        model, parsed, facial_rebuilders, clear_facial_pointer, donor)
+    with stage(BuildStage.SKELETON):
+        act_bytes = BuildACTBoneHierarchy(data, donor)
+        root_scale_applied = _root_scale_changes_act(data, donor)
+    with stage(BuildStage.TEXTURES):
+        if modes.tex == 'build':
+            tex_bytes = BuildTEX(parsed, texture_plan, donor)
+        else:
+            tex_bytes = CloneTEX(donor)
+    with stage(BuildStage.SKIN_WEIGHTS):
+        if modes.skn == 'build':
+            skn_bytes = BuildSKNSkinningData(parsed)
+        else:
+            skn_bytes = CloneSKN(donor)
+        # Bind-pose vertex scaling: apply the model's
+        # RootBoneScaleEdited factors to the SKN bind-pose data. Covers both build
+        # mode (freshly built SKN) and clone mode (verbatim SKN clone) since both
+        # produce the same SKN section layout. No-op when the model has no
+        # non-uniform scale.
+        bind_pose_factors = _root_scale.resolve_bind_pose_scale(model)
+        if bind_pose_factors is not None and skn_bytes:
+            skn_bytes = _scale_skn_bind_pose(skn_bytes, bind_pose_factors)
+            _slogger.info(
+                f'[SKN] bind-pose scaled by {bind_pose_factors} '
+                f'(RootBoneScaleEdited)',
+                source='hammerspace.main',
+            )
+    with stage(BuildStage.FACIAL_POSES):
+        trailing_bytes, original_trailing_offset, parsed_trailing_sections = _build_trailing_sections(
+            model, parsed, facial_rebuilders, clear_facial_pointer, donor)
     original_header = CloneHEADER(donor)
     inner_block = BuildHEADERModelBlock(
         gpl_bytes,

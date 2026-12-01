@@ -17,7 +17,7 @@ if __package__:
         ANIM, CHEMISTRY_PREFIX, COPY, COPY_LABEL, COPY_MULTIPLE, EQUIP_OPS, EXPORT_LABEL, EXPORT_PACKAGE_LABEL,
         BENCH, BENCH_TITLE,
         GAMEPLAY, GAME_OPS, GAME_OPTION, GAME_OPTION_TITLES, GAME_WIDE, ITEM, MODEL_OPS, PACKAGE_STAT_ORIGIN,
-        PASTE_LABEL, SLGMODEL, STADIUM, STAT_EDITS, STAT_RESET, _mb, hex_id,
+        PASTE_LABEL, SLGMODEL, STADIUM, STATS_PREFIX, STAT_EDITS, STAT_RESET, _mb, hex_id,
     )
     from .grid_state import (
         CHAR_VOICE, HAS_ALT_TEXT, NEW_START, SPECIES_CLIP, SPECIES_CLIPS, animations_text, char_voice_text,
@@ -31,7 +31,7 @@ else:
         ANIM, CHEMISTRY_PREFIX, COPY, COPY_LABEL, COPY_MULTIPLE, EQUIP_OPS, EXPORT_LABEL, EXPORT_PACKAGE_LABEL,
         BENCH, BENCH_TITLE,
         GAMEPLAY, GAME_OPS, GAME_OPTION, GAME_OPTION_TITLES, GAME_WIDE, ITEM, MODEL_OPS, PACKAGE_STAT_ORIGIN,
-        PASTE_LABEL, SLGMODEL, STADIUM, STAT_EDITS, STAT_RESET, _mb, hex_id,
+        PASTE_LABEL, SLGMODEL, STADIUM, STATS_PREFIX, STAT_EDITS, STAT_RESET, _mb, hex_id,
     )
     from grid_state import (
         CHAR_VOICE, HAS_ALT_TEXT, NEW_START, SPECIES_CLIP, SPECIES_CLIPS, animations_text, char_voice_text,
@@ -161,12 +161,14 @@ class PendingEdits:
                 else DIFF_TEXT.get(what, what))
         return [f'Pending: load {self.pack["name"]}: {what}']
 
-    def staging(self, edit: dict | list[dict], drop_op: str | None = None) -> dict:
+    def staging(self, edit: dict | list[dict], drop_op: str | None = None, drop=None) -> dict:
         """The edits file of a staging check: the pending edits (build checks passed when they were staged)
         plus the new one (or several, staged together). ``drop_op``: leave out the pending edits of that op (a
-        gameplay settings load replaces the pending gameplay edits)."""
+        gameplay settings load replaces the pending gameplay edits); ``drop``: leave out those it is true for
+        (the Stat Editor tab's Stage replaces its earlier item)."""
         new = edit if isinstance(edit, list) else [edit]
-        return {'edits': [dict(e, checked=True) for e in self.edits if e['op'] != drop_op] + [dict(e) for e in new]}
+        return {'edits': [dict(e, checked=True) for e in self.edits
+                          if e['op'] != drop_op and not (drop is not None and drop(e))] + [dict(e) for e in new]}
 
     def to_file(self) -> dict:
         """The edits file Patch Game writes: every build check runs again."""
@@ -233,7 +235,7 @@ class PendingEdits:
 
     def discard_stat_items(self, chemistry: bool) -> None:
         """Drop the pending ``STAT_EDITS`` edits of one tool: the Chemistry tab's items (``chemistry``), or the
-        stat edit files (the Stat Editor's, sizes, packages)."""
+        stat edit files (the Stat Editor tab's item, sizes, packages)."""
         self.edits = [e for e in self.edits
                       if not (e['op'] == STAT_EDITS and is_chemistry_item(e.get('file')) == chemistry)]
         self.sections = [s for s in self.sections
@@ -302,7 +304,7 @@ class PendingEdits:
         return any(self.has(m) for m in state['squares'][index]['members'])
 
     def stat_edits_for(self, cid: int) -> list[dict]:
-        """The pending stat edit files (bridged in from the Stat Editor, staged game-wide) that name slot ``cid``."""
+        """The pending stat edit files and items (staged game-wide) that name slot ``cid``."""
         return [e for e in self.edits if e['op'] == STAT_EDITS and cid in stat_file_ids(e.get('file'))]
 
     def has_stats(self, cid: int) -> bool:
@@ -586,7 +588,7 @@ def equipment_tiles(state: dict, cid: int, pending: 'PendingEdits | None' = None
 
 
 # --------------------------------------------------------------------------
-# Stat edits (the Stat Editor tab, StatEditor/gui_tab.py)
+# Stat edits (the Stat Editor tab, gui_stat_editor.py)
 # --------------------------------------------------------------------------
 
 def stat_edit(path: str) -> dict:
@@ -696,9 +698,32 @@ def pending_size(pending: 'PendingEdits', cid: int) -> float | None:
 
 
 def staged_stat_files(pending: 'PendingEdits') -> list[str]:
-    """The pending stat edit files, in staging order (without the Chemistry tab's items)."""
-    return [e['file'] for e in pending.edits
+    """The pending stat edit files, in staging order (without the Chemistry tab's items): paths, also for the
+    Stat Editor tab's ``stats:<file>`` items."""
+    return [stats_item_path(e['file']) for e in pending.edits
             if e['op'] == STAT_EDITS and e.get('file') and not is_chemistry_item(e['file'])]
+
+
+def is_stats_item(item: str | None) -> bool:
+    """A ``STAT_EDITS`` edit's ``file`` that is a stat values item (``stats:<file>``, the Stat Editor tab's)."""
+    return isinstance(item, str) and item.lower().startswith(STATS_PREFIX)
+
+
+def stats_item_path(item: str) -> str:
+    """The file of a stat values item; any other stat edit ``file`` as it is."""
+    return item[len(STATS_PREFIX):] if is_stats_item(item) else item
+
+
+def stats_edit(path: str) -> dict:
+    """The pending edit of a stat values file the Stat Editor tab staged: a ``stat_edits`` op like the
+    Chemistry tab's (same chain step, same staging order), told apart by its item prefix."""
+    return {'op': STAT_EDITS, 'id': hex_id(GAME_WIDE), 'file': STATS_PREFIX + path}
+
+
+def staged_stats_items(pending: 'PendingEdits') -> list[str]:
+    """The pending stat values files (paths, without the item prefix), in staging order."""
+    return [stats_item_path(e['file']) for e in pending.edits
+            if e['op'] == STAT_EDITS and is_stats_item(e.get('file'))]
 
 
 def is_chemistry_item(item: str | None) -> bool:
@@ -776,6 +801,8 @@ def stat_file_ids(path: str | None) -> frozenset[int]:
     chemistry = is_chemistry_item(path)
     if chemistry:
         path = path[len(CHEMISTRY_PREFIX):]
+    elif is_stats_item(path):
+        path = stats_item_path(path)
     try:
         key = (os.path.normcase(os.path.abspath(path)), os.path.getmtime(path))
     except (OSError, TypeError, ValueError):

@@ -70,6 +70,9 @@ STAT_EDITS, GAME_WIDE = 'stat_edits', 0xFF
 # test-pinned): pairs by character ID, no hash check
 CHEMISTRY_PREFIX = 'chemistry:'
 CHEMISTRY_STAGING_REL = os.path.join('_gui', 'chemistry')        # the staged chemistry files, the kept layout
+# ... and with this the Stat Editor tab's item (StatEditor/apply.STATS_PREFIX, test-pinned): values by character ID
+# and field key, no hash check
+STATS_PREFIX = 'stats:'
 GAMEPLAY = 'gameplay'                  # gameplay settings (Gameplay tab): game-wide too
 ITEM = 'item'                          # an item model .sluggie (the grid's item tile): game-wide too (test-pinned)
 STADIUM = 'stadium'                    # a stadium model .sluggie (the grid's stadium tile): game-wide too (test-pinned)

@@ -26,6 +26,7 @@ COMMANDS = (
     (('--export-sounds',), None, (0, 1)),                         # Sound/
     (('--apply-gameplay', 'reset', '--dry-run'), None, (0, 1)),   # Gameplay/
     (('--custom-cpu-off', '--dry-run'), None, (0, 1)),            # CustomCpu/
+    (('--apply-stat-edits', 'stats:smoke_test_missing.json', '--dry-run'), None, (0, 1)),   # StatEditor/
     (('--save-roster', 'smoke_test.sluggiesroster'), None, (0, 1)),   # Roster/ packs
     (('--patch', 'smoke_test_missing.sluggie'), None, (0, 1)),    # model lookup, texture_helper
 )

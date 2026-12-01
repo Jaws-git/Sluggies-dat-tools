@@ -9,6 +9,7 @@ The state is the dict ``Roster/state.py`` writes (``_gui/roster_state.json``). R
 
 import json
 import os
+import re
 from typing import TYPE_CHECKING
 
 if __package__:
@@ -138,12 +139,27 @@ class StateLoader:
         return ''
 
 
+# Error lines that only report that something above failed (a chain step, a file of a slot patch, a dispatcher
+# command): the dialogs show the cause instead, the last error line that is none of these.
+_FOLLOW_UP_ERRORS = re.compile(
+    r"step \d+ failed; the remaining \d+ step\(s\) were skipped"
+    r"|skipped: an earlier file of this slot patch failed"
+    r"|^Patch failed for '.*' \(exit code -?\d+\)$"
+    r"| did not finish: (step \d+ of \d+ failed|it was cut off)"
+    r"|\(see the errors above\)")
+
+
 def error_message(output: str) -> str:
-    """The last ``[Error]`` log line's message in a child's output."""
+    """The message of the last ``[Error]`` log line in a child's output that names a cause, else of the last
+    one."""
+    last = ''
     for line in reversed(output.splitlines()):
         if '[Error]' in line:
-            return line.rsplit('] ', 1)[-1].strip()
-    return ''
+            message = line.rsplit('] ', 1)[-1].strip()
+            if not _FOLLOW_UP_ERRORS.search(message):
+                return message
+            last = last or message
+    return last
 
 
 # --------------------------------------------------------------------------

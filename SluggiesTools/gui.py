@@ -13,9 +13,10 @@ shows the draft grid of 3_Output_Dat. It reads it with ``start.py
 --roster-state`` in the background at start, when the tab is opened, on
 Refresh and after every command chain that can change the game files.
 
-The "Stat Editor" tab (``StatEditor/gui_tab``) launches Philenarion's Sluggers
-Stat Editor (Bridge Mode or Standalone) and stages the values it sends back as
-pending edits of the character grid.
+The "Stat Editor" tab (``gui_stat_editor``, based on Philenarion's Sluggers
+Stat Editor) edits character stats, sizes, chemistry and the star, speed and
+trajectory tables, and stages the changes as a pending edit of the character
+grid.
 
 The "Voices" tab (``gui_sounds``) lists the game's voice packs (one per stock
 voice) and the custom packs in ``_gui/Sound_Packs/``: clips of a game pack are
@@ -67,7 +68,7 @@ import gui_unpack
 import gui_toast
 import native_dialog
 import slogger
-from StatEditor import gui_tab as stat_editor_tab
+import gui_stat_editor as stat_editor_tab
 
 _MAX_LOG_LINES = 3000
 _LOG_FLUSH_INTERVAL = 0.1          # seconds between console text updates (a long run prints thousands of lines)
@@ -1079,7 +1080,7 @@ class SluggiesGui:
 
     def _on_close_request(self, *_):
         """The window's close button: while a command runs ask first (closing stops it), then with pending grid
-        edits, then while the Stat Editor is open in Bridge Mode."""
+        edits, then with changes in the Stat Editor tab that are not staged."""
         def close():
             def stop():
                 self.stop_command()                  # only once every question is answered with OK
@@ -1117,7 +1118,8 @@ class SluggiesGui:
 
     def _on_tab(self, _sender, tab):
         self.grid_tab.forget_copy()
-        if (dpg.get_item_alias(tab) in ('grid_tab', 'options_tab', 'gameplay_tab', 'chemistry_tab', 'sounds_tab')
+        if (dpg.get_item_alias(tab) in ('grid_tab', 'options_tab', 'gameplay_tab', 'chemistry_tab', 'stat_tab',
+                                        'sounds_tab')
                 and self.grid_tab.loader.status != gui_grid.StateLoader.RUNNING):
             self.grid_tab.request_read(if_changed=True)    # only when the game files differ from the last read
         if dpg.get_item_alias(tab) in ('full_tab', 'export_tab'):
@@ -1132,6 +1134,8 @@ class SluggiesGui:
             self.gameplay_tab.refresh()
         if dpg.get_item_alias(tab) == 'chemistry_tab':
             self.chemistry_tab.refresh()
+        if dpg.get_item_alias(tab) == 'stat_tab':
+            self.stat_tab.refresh()
         if dpg.get_item_alias(tab) == 'custom_cpu_tab':
             self.custom_cpu_tab.refresh()
 

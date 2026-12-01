@@ -5,7 +5,8 @@
                                           write the stat editor's edit files into 3_Output_Dat/main.dol;
                                           an item reset:0xNN clears that character's stat edits;
                                           copy:FILE writes a paste's stat snapshot;
-                                          chemistry:FILE the Chemistry tab's pairs
+                                          chemistry:FILE the Chemistry tab's pairs;
+                                          stats:FILE the Stat Editor tab's values
 
 ``--export`` reads ``3_Output_Dat/main.dol`` (+ ``dt_na.dat`` for names) and
 ``1_Input/main.dol`` (the baseline rows) and never writes the game files.
@@ -92,6 +93,8 @@ def check(image: dolfile.DolImage, dat, items: list[str],
             labels.append(f'the pasted stat values ({os.path.basename(p.path)})')
         elif isinstance(p, apply.Chemistry):
             labels.append(f'the chemistry edits ({os.path.basename(p.path)})')
+        elif isinstance(p, apply.Stats):
+            labels.append(f'the stat values ({os.path.basename(p.path)})')
         else:
             labels.append(os.path.basename(p) if files == 1 else f'{os.path.basename(p)} (file {n})')
     return apply.prepare(image, documents, labels, names, vanilla), names
@@ -169,7 +172,7 @@ def _absolute(item: str) -> str:
     """The item with its file's path made absolute (``reset:0xNN`` has none)."""
     if item.lower().startswith(apply.RESET_PREFIX):
         return item
-    for prefix in (apply.COPY_PREFIX, apply.CHEMISTRY_PREFIX):
+    for prefix in apply.FILE_STEPS:
         if item.lower().startswith(prefix):
             return prefix + os.path.abspath(item[len(prefix):])
     return os.path.abspath(item)

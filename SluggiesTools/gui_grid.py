@@ -48,7 +48,7 @@ if __package__:
         MERCY_RULE_LEVELS, MERCY_RULE_STOCK, MODEL_OPS, OK, PACKAGE, PACKAGE_EXPORT_REL, PACKAGE_EXTENSION,
         PACKAGE_FILTERS, PACKAGE_STAT_ORIGIN, PACK_DIR_REL, PACK_EXTENSION, PACK_PLAN_REL, PASTE_LABEL,
         SLGMODEL, SLGMODEL_EXTENSION, SLGMODEL_FILTERS, SLOT_EXPORT_REL, SLOT_PLAN_REL, STADIUM,
-        STAGED_CLIPS_REL, STAGED_ICONS_REL, STATE_REL, STAT_EDITS, STAT_RESET, SWITCH_PLAN_REL, SlotDialog,
+        STAGED_CLIPS_REL, STAGED_ICONS_REL, STATE_REL, STATS_PREFIX, STAT_EDITS, STAT_RESET, SWITCH_PLAN_REL, SlotDialog,
         TEXT, UNNAMED, WARN, WRITING_FLAGS, _BUILD_LINE, _mb, chain_writes, hex_id,
     )
     from .grid_images import (
@@ -107,6 +107,7 @@ if __package__:
         prune_staged_icons, size_doc, size_factor, size_file, size_of, size_text, slot_details,
         staged_clip_files, staged_icon_files, staged_item_files, staged_stat_files, stat_edit,
         chemistry_edit, is_chemistry_item, pending_pastes, staged_chemistry_files, staged_stat_items,
+        is_stats_item, staged_stats_items, stats_edit, stats_item_path,
         stat_edit_risk, stat_edits_of, stat_edits_text, stat_file_ids, stat_reset_edit, write_size_file,
     )
     from .grid_dialogs import (
@@ -115,7 +116,7 @@ if __package__:
         dialog_skippable, export_failed_dialog, export_pending_dialog, game_option_dialog, gameplay_dialog,
         gameplay_load_dialog, gameplay_risk, item_dialog, items_dialog, load_dialog, new_targets,
         package_dialog, package_export_failed_dialog, save_pending_dialog, slot_dialog, staged_package_files,
-        stat_edits_dialog, summary_dialog, switch_dialog, with_gecko_warning, with_memory_warning,
+        stat_edits_dialog, stats_dialog, summary_dialog, switch_dialog, with_gecko_warning, with_memory_warning,
     )
 else:
     from grid_common import (
@@ -126,7 +127,7 @@ else:
         MERCY_RULE_LEVELS, MERCY_RULE_STOCK, MODEL_OPS, OK, PACKAGE, PACKAGE_EXPORT_REL, PACKAGE_EXTENSION,
         PACKAGE_FILTERS, PACKAGE_STAT_ORIGIN, PACK_DIR_REL, PACK_EXTENSION, PACK_PLAN_REL, PASTE_LABEL,
         SLGMODEL, SLGMODEL_EXTENSION, SLGMODEL_FILTERS, SLOT_EXPORT_REL, SLOT_PLAN_REL, STADIUM,
-        STAGED_CLIPS_REL, STAGED_ICONS_REL, STATE_REL, STAT_EDITS, STAT_RESET, SWITCH_PLAN_REL, SlotDialog,
+        STAGED_CLIPS_REL, STAGED_ICONS_REL, STATE_REL, STATS_PREFIX, STAT_EDITS, STAT_RESET, SWITCH_PLAN_REL, SlotDialog,
         TEXT, UNNAMED, WARN, WRITING_FLAGS, _BUILD_LINE, _mb, chain_writes, hex_id,
     )
     from grid_images import (
@@ -185,6 +186,7 @@ else:
         prune_staged_icons, size_doc, size_factor, size_file, size_of, size_text, slot_details,
         staged_clip_files, staged_icon_files, staged_item_files, staged_stat_files, stat_edit,
         chemistry_edit, is_chemistry_item, pending_pastes, staged_chemistry_files, staged_stat_items,
+        is_stats_item, staged_stats_items, stats_edit, stats_item_path,
         stat_edit_risk, stat_edits_of, stat_edits_text, stat_file_ids, stat_reset_edit, write_size_file,
     )
     from grid_dialogs import (
@@ -193,7 +195,7 @@ else:
         dialog_skippable, export_failed_dialog, export_pending_dialog, game_option_dialog, gameplay_dialog,
         gameplay_load_dialog, gameplay_risk, item_dialog, items_dialog, load_dialog, new_targets,
         package_dialog, package_export_failed_dialog, save_pending_dialog, slot_dialog, staged_package_files,
-        stat_edits_dialog, summary_dialog, switch_dialog, with_gecko_warning, with_memory_warning,
+        stat_edits_dialog, stats_dialog, summary_dialog, switch_dialog, with_gecko_warning, with_memory_warning,
     )
 
 
@@ -264,5 +266,6 @@ __all__ = [
     'summary_dialog', 'switch_command', 'switch_dialog', 'switch_plan', 'view_label', 'voice_choices',
     'voice_reach', 'voice_text', 'with_extension', 'with_gecko_warning', 'with_memory_warning', 'write_edits',
     'write_game_dir', 'write_size_file', 'CHEMISTRY_PREFIX', 'CHEMISTRY_STAGING_REL', 'chemistry_edit',
+    'is_stats_item', 'staged_stats_items', 'stats_edit', 'stats_item_path', 'stats_dialog', 'STATS_PREFIX',
     'is_chemistry_item', 'pending_pastes', 'staged_chemistry_files', 'staged_stat_items', 'chemistry_dialog',
 ]

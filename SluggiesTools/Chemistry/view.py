@@ -165,6 +165,8 @@ def _item_label(item: str) -> str:
         return f'the chemistry edits ({os.path.basename(parsed.path)})'
     if isinstance(parsed, apply.Copy):
         return f'the pasted stat values ({os.path.basename(parsed.path)})'
+    if isinstance(parsed, apply.Stats):
+        return f'the stat values ({os.path.basename(parsed.path)})'
     return os.path.basename(parsed)
 
 
