@@ -12,7 +12,7 @@ import dearpygui.dearpygui as dpg
 
 import gui_grid
 from gui_grid_layout import (
-    ANIM_DIR_SETTING, FONT_REL, IMAGE_DIR_SETTING, PACKAGE_DIR_SETTING, SLGMODEL_DIR_SETTING,
+    ANIM_DIR_SETTING, FONT_REL, GLB_DIR_SETTING, IMAGE_DIR_SETTING, PACKAGE_DIR_SETTING, SLGMODEL_DIR_SETTING,
     SLUGGIE_DIR_SETTING, _COPIED, _OK, _WARN,
 )
 
@@ -186,6 +186,7 @@ class GridActionsMixin:
         actions = {gui_grid.COPY_LABEL: lambda: self._on_copy(members[0]),
                    gui_grid.PASTE_LABEL: lambda: self._on_paste(members[0]),
                    gui_grid.EXPORT_LABEL: lambda: self._on_export(members[0]),
+                   gui_grid.EXPORT_GLB_LABEL: lambda: self._on_export_glb(members[0]),
                    gui_grid.EXPORT_PACKAGE_LABEL: lambda: self._on_export_package(members[0])}
         entries = gui_grid.context_menu(state, members, self.copied, self.pending.pack is not None, self._locked())
         sizes = [dpg.get_text_size(label) for label, _enabled, _why in entries]
@@ -245,6 +246,47 @@ class GridActionsMixin:
             self._end_action()
             self.app.toast.ok(toast)
         self._run_or_say([gui_grid.export_command(cid)], f'Exporting {who}...', done)
+
+    def _on_export_glb(self, cid):
+        """Export as .glb: with pending edits on the slot ask first (they are not in the game yet), then the folder
+        to write the .glb files to."""
+        if self._locked():
+            return
+        if self.pending.has(cid):
+            self.action = 'ask'
+            self._dialog(gui_grid.export_pending_dialog(self.loader.state, cid, self.pending),
+                         lambda: (self._end_action(), self._pick_glb_folder(cid)), ok_label='Export without them')
+            return
+        self._pick_glb_folder(cid)
+
+    def _pick_glb_folder(self, cid):
+        self.app.pick_folder('grid_glb_folder_dialog', 'Choose the folder for the .glb files',
+                             lambda folder: self._export_glb(cid, folder),
+                             initial_dir=self.app.settings.get(GLB_DIR_SETTING))
+
+    def _export_glb(self, cid, folder):
+        if not folder or self._locked():
+            return
+        try:
+            self.app.settings.set(GLB_DIR_SETTING, folder)
+        except OSError:
+            pass                                 # the folder is just not remembered
+        who = f'{gui_grid.name_of(self.loader.state, cid)} ({gui_grid.hex_id(cid)})'
+
+        def done(code, _output):
+            result = gui_grid.glb_export_result(self.app.root_dir) if code == 0 else None
+            files = [f for f in (result or {}).get('files') or [] if os.path.isfile(f)]
+            if not files:
+                self.app.log_line(f'[character grid] {who} was not exported: see the log above.', _WARN)
+                self.action = 'ask'
+                self._dialog(gui_grid.export_failed_dialog(self.loader.state, cid,
+                                                           gui_grid.glb_export_result(self.app.root_dir)),
+                             self._end_action)
+                return
+            self.app.log_line(f'[character grid] {who}: {len(files)} .glb file(s) written to {folder}', _OK)
+            self.app.toast.ok(f'{len(files)} .glb file{"s" if len(files) != 1 else ""} written to '
+                              f'{os.path.basename(os.path.normpath(folder))}')
+        self._run_or_say([gui_grid.glb_export_command(cid, folder)], f'Exporting {who} as .glb...', done)
 
     # ------------------------------------------------------------------ character packages (.sluggiezip)
     def _on_export_package(self, cid):

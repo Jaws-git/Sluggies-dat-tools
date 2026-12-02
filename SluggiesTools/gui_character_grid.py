@@ -97,9 +97,11 @@ that makes the clicked slot a clone of it as the game holds it
 (``slot_plan.plan_copy``), with the usual staging check and confirm dialog.
 **Export as .sluggie** (below them) runs ``start.py --export-slot`` right
 away (it only reads the game): the slot as the game holds it becomes a
-``2_Output_Assets/Custom <name> NN`` folder of ``.sluggie`` + ``.glb``
-files (``Roster/slot_export.py``);
+``2_Output_Assets/Custom <name> NN`` folder of ``.sluggie`` files and
+textures, no ``.glb`` (``Roster/slot_export.py``);
 pending edits of the slot are not in it (asks first).
+**Export as .glb** (below it) asks for a folder, then runs ``start.py --export-slot-glb``: only a ``.glb`` of each
+model (textures embedded) is written there (``slot_export.write_glb_export``).
 **Export to .sluggiezip** (below it) asks where to save, then runs ``start.py --export-sluggiezip``: the slot as
 the game holds it (models, bats and gloves, animations, portraits, name, stats, own voice) becomes one character
 package (``Roster/slot_zip.py``). The slot level's **Import .sluggiezip package** (light blue, above Import .slgmodel...)
@@ -337,6 +339,7 @@ class CharacterGridTab(OptionsTabsMixin, GridTexturesMixin, GridDialogsMixin, Gr
         self.app.add_file_dialog('grid_slgmodel_dialog', ('.slgmodel', '.*'))   # Import .slgmodel...'s fallback
         for tag in ('grid_package_save_dialog', 'grid_package_load_dialog'):
             self.app.add_file_dialog(tag, (gui_grid.PACKAGE_EXTENSION, '.*'))
+        self.app.add_folder_dialog('grid_glb_folder_dialog')
         dpg.add_texture_registry(tag='grid_dialog_textures')    # the icon dialog's; released when it closes
         for tag in ('grid_pack_save_dialog', 'grid_pack_load_dialog'):
             self.app.add_file_dialog(tag, (gui_grid.PACK_EXTENSION,), color=(120, 180, 255, 255),

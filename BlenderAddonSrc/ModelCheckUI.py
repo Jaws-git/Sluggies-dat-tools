@@ -227,6 +227,8 @@ ACTIONS = {
                      lambda context, obj: _run_operator("sluggies.make_submesh")),
     "rebind_armature": ("Rebind to armature", 'ARMATURE_DATA',
                         lambda context, obj: _run_operator("sluggies.rebind_armature")),
+    "find_missing": ("Find missing files", 'FILEBROWSER',
+                     lambda context, obj: _run_operator("file.find_missing_files")),
 }
 
 
@@ -248,6 +250,8 @@ class SLUGGIES_OT_check_action(bpy.types.Operator):
             "texture_slots": "Select the mesh and open Manage texture slots",
             "make_submesh": "Select the mesh and open Make Active Mesh into a Submesh",
             "rebind_armature": "Select the mesh and pick the Sluggies armature it follows from now on",
+            "find_missing": "Run Blender's Find Missing Files: pick a folder to search, and every missing "
+                            "image found there by name is relinked. Run Check Models again after",
         }.get(properties.action_id, cls.bl_description)
 
     def execute(self, context):

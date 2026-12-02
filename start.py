@@ -420,6 +420,13 @@ def run_export_slot(character_id):
                           cwd=TOOLS_DIR).returncode == 0
 
 
+def run_export_slot_glb(character_id, folder):
+    """Export only a .glb of each model of a slot (textures embedded) into folder (Roster/slot_export.py --glb);
+    the game files are only read."""
+    return subprocess.run(python_script_command(ROSTER_SLOT_EXPORT_SCRIPT, character_id, '--glb',
+                                                os.path.abspath(folder)), cwd=TOOLS_DIR).returncode == 0
+
+
 def run_export_sluggiezip(character_id, path):
     """Export a slot as one character package (Roster/slot_zip.py: models, equipment, animations, portraits, name,
     stats, voice); the game files are only read."""
@@ -753,6 +760,7 @@ MODES = (
          memory=True),
     Mode('save_roster', lambda a: run_save_roster(a.save_roster)),
     Mode('export_slot', lambda a: run_export_slot(a.export_slot)),
+    Mode('export_slot_glb', lambda a: run_export_slot_glb(*a.export_slot_glb)),
     Mode('export_sluggiezip', lambda a: run_export_sluggiezip(*a.export_sluggiezip)),
     Mode('load_roster', lambda a: run_load_roster(a.load_roster, dry_run=a.dry_run), dry_run=True, memory=True),
     Mode('write_slot_blocks', lambda a: run_write_slot_blocks(*a.write_slot_blocks, high_as_low=a.high_as_low),
@@ -803,6 +811,7 @@ def parse_args():
             '  python start.py --rename-slot 0xE1 "Purple Yoshi"\n'
             '  python start.py --copy-slot 0x00 0xE1\n'
             '  python start.py --export-slot 0xE1\n'
+            '  python start.py --export-slot-glb 0xE1 "C:/Models/Fire Mario"\n'
             '  python start.py --export-sluggiezip 0xE1 "Fire Mario.sluggiezip"\n'
             '  python start.py --set-voice 0x00 0x09\n'
             '  python start.py --set-char-voice 0x66 0x09\n'
@@ -845,6 +854,9 @@ def parse_args():
     mode.add_argument('--export-slot', metavar='0xNN', help="export a slot as the game holds it (High and Low "
                       'model, bats and gloves, anm files, portraits) into 2_Output_Assets/Custom <name> NN as '
                       '.sluggie files that patch into any slot their base model fits')
+    mode.add_argument('--export-slot-glb', nargs=2, metavar=('0xNN', 'DIR'), help='export only a .glb of each '
+                      'model of a slot as the game holds it (High and Low model, bats and gloves; textures '
+                      'embedded) into DIR, for Blender and other glTF viewers')
     mode.add_argument('--export-sluggiezip', nargs=2, metavar=('0xNN', 'FILE'), help='export a slot as the game '
                       'holds it into one character package (.sluggiezip: models, bats and gloves, animations, '
                       "portraits, name, stats, own voice), which the GUI's character grid stages onto any slot")

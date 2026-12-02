@@ -6,7 +6,8 @@ like roster and voice packs):
 
 * ``manifest.json``: what the package holds (``MANIFEST`` below), every path relative to the zip root;
 * ``files/``: the folder "Export as .sluggie" writes (``slot_export.write_export``): the High and Low model folders
-  (``.sluggie`` + ``.glb`` + textures, portraits in the High folder's ``icon/``), the bats and gloves, ``anm/``;
+  (``.sluggie`` + textures, portraits in the High folder's ``icon/``), the bats and gloves, ``anm/``; no ``.glb``
+  (``WRITE_GLB``);
 * ``stats.json``: the slot's live stat values (``slot_cli.FileEnv.stat_snapshot``: every field, the size included,
   and its chemistry), named by field, so they fit any roster;
 * ``voice.sluggiesvoice``: the slot's own custom voice clips as a voice pack (``Sound/sound_packs``), only when it
@@ -84,6 +85,10 @@ STAT_REL = os.path.join('_gui', 'stat')    # gui_grid.STAT_STAGING_REL: the Stat
 STAT_PREFIX = 'stat_edits_package_'        # starts with StatEditor/editor_install.RECEIVED_PREFIX
 STAT_ORIGIN = 'sluggiezip'                 # the stat edit file's "origin" (gui_grid names the package from it)
 WORK_PREFIX = '.sluggiezip_'               # the export's work folder in _gui, then the process ID
+# 2026-12-02: decided to leave the models' .glb files out of packages. Loading never reads them (``stage`` uses
+# the .sluggie files, textures, .anm and portraits only); they were a viewer copy that made the zip bigger. The
+# code path stays: set True to put them back (``slot_export.write_export(glb=...)``).
+WRITE_GLB = False
 ICON_VIEWS = ('front', 'side')
 GEAR_FILES = (2, 3, 4, 5)
 ANIM_FILES = tuple(range(6, 15))
@@ -217,7 +222,8 @@ def export(cid: int, path: str, output_dir: str = state_cli.OUTPUT_DIR, today: s
         with open(dat_path, 'rb') as dat_handle:
             char, entries, portraits = slot_export.read_slot(cid, dat_handle, output_dir)
             record = {}
-            folder = slot_export.write_export(cid, char, entries, portraits, work, today, record=record)
+            folder = slot_export.write_export(cid, char, entries, portraits, work, today, record=record,
+                                              glb=WRITE_GLB)
         flagged = {'characters': [copy.deepcopy(char)]}
         try:
             state_cli.add_vanilla_flags(flagged)

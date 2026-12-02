@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 if __package__:
     from .grid_common import (
-        ANIM, CHEMISTRY_PREFIX, COPY, COPY_LABEL, COPY_MULTIPLE, EQUIP_OPS, EXPORT_LABEL, EXPORT_PACKAGE_LABEL,
+        ANIM, CHEMISTRY_PREFIX, COPY, COPY_LABEL, COPY_MULTIPLE, EQUIP_OPS, EXPORT_GLB_LABEL, EXPORT_LABEL, EXPORT_PACKAGE_LABEL,
         BENCH, BENCH_TITLE,
         GAMEPLAY, GAME_OPS, GAME_OPTION, GAME_OPTION_TITLES, GAME_WIDE, ITEM, MODEL_OPS, PACKAGE_STAT_ORIGIN,
         PASTE_LABEL, SLGMODEL, STADIUM, STATS_PREFIX, STAT_EDITS, STAT_RESET, _mb, hex_id,
@@ -28,7 +28,7 @@ if __package__:
     )
 else:
     from grid_common import (
-        ANIM, CHEMISTRY_PREFIX, COPY, COPY_LABEL, COPY_MULTIPLE, EQUIP_OPS, EXPORT_LABEL, EXPORT_PACKAGE_LABEL,
+        ANIM, CHEMISTRY_PREFIX, COPY, COPY_LABEL, COPY_MULTIPLE, EQUIP_OPS, EXPORT_GLB_LABEL, EXPORT_LABEL, EXPORT_PACKAGE_LABEL,
         BENCH, BENCH_TITLE,
         GAMEPLAY, GAME_OPS, GAME_OPTION, GAME_OPTION_TITLES, GAME_WIDE, ITEM, MODEL_OPS, PACKAGE_STAT_ORIGIN,
         PASTE_LABEL, SLGMODEL, STADIUM, STATS_PREFIX, STAT_EDITS, STAT_RESET, _mb, hex_id,
@@ -454,7 +454,7 @@ def context_menu(state: dict, members: list, copied: int | None, pack_pending: b
                  locked: bool) -> list[tuple[str, bool, str | None]]:
     """The right-click menu of a grid square or a colour-wheel swatch: ``(label, enabled, why disabled)``. A square
     with several characters gets only a disabled line; one character gets Copy and Paste (Paste needs a copied
-    character other than this one), then Export as .sluggie and Export to .sluggiezip."""
+    character other than this one), then Export as .sluggie, Export as .glb and Export to .sluggiezip."""
     if len(members) != 1:
         return [(COPY_MULTIPLE, False, 'Open the square and right-click one of its characters.')]
     cid = members[0]
@@ -470,7 +470,8 @@ def context_menu(state: dict, members: list, copied: int | None, pack_pending: b
     else:
         paste_why = busy or pack
     return [(COPY_LABEL, copy_why is None, copy_why), (PASTE_LABEL, paste_why is None, paste_why),
-            (EXPORT_LABEL, busy is None, busy), (EXPORT_PACKAGE_LABEL, busy is None, busy)]
+            (EXPORT_LABEL, busy is None, busy), (EXPORT_GLB_LABEL, busy is None, busy),
+            (EXPORT_PACKAGE_LABEL, busy is None, busy)]
 
 
 def stat_reset_edit(cid: int) -> dict:

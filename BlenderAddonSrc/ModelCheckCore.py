@@ -524,6 +524,23 @@ def root_bone_scale_ok(value) -> bool:
     return len(values) == 3 and all(math.isfinite(v) for v in values)
 
 
+ARMATURE_CENTER_TOLERANCE = 0.05   # Blender units an armature may sit off world center
+
+
+def armature_off_center(location, tolerance=ARMATURE_CENTER_TOLERANCE) -> bool:
+    """Whether an armature's world *location* is more than *tolerance* from
+    the world center."""
+    return math.sqrt(sum(float(v) ** 2 for v in location)) > tolerance
+
+
+ARMATURE_SCALE_TOLERANCE = 1e-4
+
+
+def armature_scaled(scale, tolerance=ARMATURE_SCALE_TOLERANCE) -> bool:
+    """Whether an armature's world *scale* differs from 1 on any axis."""
+    return any(abs(float(v) - 1.0) > tolerance for v in scale)
+
+
 # ---------------------------------------------------------------------------
 # Weights
 # ---------------------------------------------------------------------------

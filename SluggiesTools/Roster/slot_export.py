@@ -1,9 +1,13 @@
 """``start.py --export-slot 0xNN``: export a character slot as the game holds it into ``2_Output_Assets``.
 
 The GUI's "Export as .sluggie" (character grid, right-click menu). Writes a folder that looks like a regular
-model export -- the High and Low model, the bats and gloves (each with its ``.glb`` next to the ``.sluggie``),
-the ``anm`` files and the portraits the slot shows (``icon/``) -- under ``2_Output_Assets/Custom <name> <NN>``; ``NN`` counts up from 01 past the folders and file
-names already there.
+model export -- the High and Low model, the bats and gloves (``.sluggie`` + textures; no ``.glb`` since
+2026-12-02), the ``anm`` files and the portraits the slot shows (``icon/``) -- under
+``2_Output_Assets/Custom <name> <NN>``; ``NN`` counts up from 01 past the folders and file names already there.
+
+"Export as .glb" (same menu; ``--glb DIR``, ``start.py --export-slot-glb 0xNN DIR``) writes only a ``.glb`` of
+each model into a folder the user picks, textures embedded, named like the ``.sluggie`` files
+(``write_glb_export``).
 
 Each model is the slot's **current** block (``3_Output_Dat``), read with the regular export reader as if it lay
 where its *base model* lies in ``1_Input``: the vanilla file the slot's model directory started from (a stock
@@ -18,7 +22,7 @@ records where it came from (informational only).
 Folders are named as in a regular export (``78277664_mario.gpl``, the High/Low partner and bundled-gear lookups
 ``slot_plan._partner`` / ``gear.find_gear`` pair them by name); the ``.sluggie`` files get the folder's character
 name and number behind the geo stem (``Custom Fire Mario 01`` -> ``78277664_mario_FireMario01.gpl.sluggie``,
-``.glb`` likewise), so a bare file name stays unique in ``2_Output_Assets``.
+a ``.glb`` likewise), so a bare file name stays unique in ``2_Output_Assets``.
 
 Reads the game files only; writes nothing but the new folder.
 """
@@ -58,6 +62,7 @@ SOURCE = 'roster.slot_export'
 ROOT = os.path.normpath(os.path.join(_TOOLS_DIR, '..'))
 MODELS_DIR = os.path.join(ROOT, '2_Output_Assets')
 RESULT_FILE = 'slot_export.json'           # in _gui: what the last export wrote, or why it failed (the GUI reads it)
+GLB_RESULT_FILE = 'slot_glb_export.json'   # the same for "Export as .glb"
 FOLDER_PREFIX = 'Custom '
 DONOR_KEY = 'DonorEntry'                   # Donor.DONOR_ENTRY_KEY
 META_KEY = 'SlotExport'
@@ -326,10 +331,13 @@ def sweep_work_folders(parent: str, prefix: str, max_age: float = STALE_WORK_SEC
 
 
 def write_export(cid: int, char: dict, entries: list[Entry], portraits: dict, models_dir: str = MODELS_DIR,
-                 today: str | None = None, record: dict | None = None) -> str:
+                 today: str | None = None, record: dict | None = None, glb: bool = False) -> str:
     """Write the export folder; returns its path. Written into a hidden folder first and renamed at the end, so a
     failure leaves nothing half-written. ``record`` (``slot_zip``): filled with what was written, as paths relative
-    to the folder: ``{file index: [.sluggie or .anm paths], 'portraits': {view: PNG path}}``."""
+    to the folder: ``{file index: [.sluggie or .anm paths], 'portraits': {view: PNG path}}``. ``glb``: also write
+    each model's ``.glb`` next to its ``.sluggie``. Off since 2026-12-02 (user decision): "Export as .sluggie" and
+    ``.sluggiezip`` packages write no ``.glb``; "Export as .glb" (``write_glb_export``) writes them on their own.
+    The path stays for ``slot_zip.WRITE_GLB``."""
     export = _exporter()
     character = character_name(char)
     names = [m.name for e in entries for m in e.models]
@@ -357,16 +365,16 @@ def write_export(cid: int, char: dict, entries: list[Entry], portraits: dict, mo
                     record.setdefault(e.file_index, []).append(
                         os.path.join('anm', anm.anm_file_name(e.file_index, character) + '.anm'))
                 continue
-            e.entry.child.toFile(work + os.sep, export_tex=True, export_glb=True)
+            e.entry.child.toFile(work + os.sep, export_tex=True, export_glb=glb)
             for model in e.models:
                 model_folder = os.path.join(work, str(e.entry.child.absolute), model.name) \
                     if isinstance(e.entry.child, export.Archive) else os.path.join(work, model.name)
                 if not os.path.isdir(model_folder):
                     raise SlotExportError(f'file {e.file_index}: the export reader wrote no folder for {model.name}')
                 _check_textures(model, model_folder)
-                glb = os.path.join(model_folder, model.name + '.glb')
-                if os.path.isfile(glb):
-                    os.replace(glb, os.path.join(model_folder, glb_name(model.name, export_tag)))
+                glb_path = os.path.join(model_folder, model.name + '.glb')
+                if os.path.isfile(glb_path):
+                    os.replace(glb_path, os.path.join(model_folder, glb_name(model.name, export_tag)))
                 sluggie = os.path.join(model_folder, sluggie_name(model.name, export_tag))
                 export.write_model_document(document(model, e.chunk, e.file_index, e.base, e.data, meta), sluggie)
                 if record is not None:
@@ -412,8 +420,74 @@ def _write_portraits(high_folder: str | None, portraits: dict) -> dict:
     return written
 
 
+GLB_WORK_PREFIX = '.slot_glb_'               # "Export as .glb": its work folder in _gui, then the process ID
+
+
+def pick_glb_number(character: str, model_names: list[str], target_dir: str) -> int:
+    """The lowest ``NN`` (from 01) whose ``.glb`` names (``glb_name``) are all free in ``target_dir``."""
+    try:
+        taken = {name.casefold() for name in os.listdir(target_dir)}
+    except OSError:
+        taken = set()
+    for number in range(1, MAX_NUMBER + 1):
+        if not {glb_name(name, tag(character, number)).casefold() for name in model_names} & taken:
+            return number
+    raise SlotExportError(f'every .glb name up to {tag(character, MAX_NUMBER)} is taken in {target_dir}')
+
+
+def write_glb_export(char: dict, entries: list[Entry], target_dir: str, work_parent: str) -> list[str]:
+    """"Export as .glb": one ``.glb`` per model of the slot (High, Low, bats, gloves; not the ``anm`` banks) straight
+    into ``target_dir``, named like the ``.sluggie`` files (``glb_name``), with their textures embedded (nothing
+    else is written there). Built in a work folder under ``work_parent`` first; returns the paths written."""
+    export = _exporter()
+    character = character_name(char)
+    models = [(e, m) for e in entries if e.entry.child is not None and not e.is_anm for m in e.models]
+    if not models:
+        raise SlotExportError('the slot has no model to export')
+    export_tag = tag(character, pick_glb_number(character, [m.name for _e, m in models], target_dir))
+    sweep_work_folders(work_parent, GLB_WORK_PREFIX)
+    work = os.path.join(work_parent, f'{GLB_WORK_PREFIX}{os.getpid()}')
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    written = []
+    try:
+        built = []
+        for e in entries:
+            if e.entry.child is None or e.is_anm:
+                continue
+            export.set_log_dir_index(e.chunk)
+            e.entry.child.toFile(work + os.sep, export_tex=True, export_glb=True, embed_textures=True)
+            for model in e.models:
+                model_folder = os.path.join(work, str(e.entry.child.absolute), model.name) \
+                    if isinstance(e.entry.child, export.Archive) else os.path.join(work, model.name)
+                _check_textures(model, model_folder)
+                glb_path = os.path.join(model_folder, model.name + '.glb')
+                if not os.path.isfile(glb_path):
+                    raise SlotExportError(f'file {e.file_index}: no .glb was written for {model.name} (see the log)')
+                built.append((glb_path, glb_name(model.name, export_tag)))
+        os.makedirs(target_dir, exist_ok=True)
+        for source, name in built:
+            target = os.path.join(target_dir, name)
+            shutil.move(source, target)
+            written.append(target)
+    except BaseException:
+        for path in written:                     # all or nothing in the target folder
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        raise
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return written
+
+
 def result_path(output_dir: str = state_cli.OUTPUT_DIR) -> str:
     return os.path.join(state_cli.gui_dir(output_dir), RESULT_FILE)
+
+
+def glb_result_path(output_dir: str = state_cli.OUTPUT_DIR) -> str:
+    return os.path.join(state_cli.gui_dir(output_dir), GLB_RESULT_FILE)
 
 
 def run(cid: int, output_dir: str = state_cli.OUTPUT_DIR, models_dir: str = MODELS_DIR) -> str:
@@ -427,9 +501,22 @@ def run(cid: int, output_dir: str = state_cli.OUTPUT_DIR, models_dir: str = MODE
     return folder
 
 
-def write_result(output_dir: str, result: dict) -> None:
-    """The GUI's summary of the last export: ``id``, then ``folder`` + ``name`` (written) or ``error`` (aborted)."""
-    path = result_path(output_dir)
+def run_glb(cid: int, target_dir: str, output_dir: str = state_cli.OUTPUT_DIR) -> list[str]:
+    dat_path = os.path.join(output_dir, 'dt_na.dat')
+    if not os.path.isfile(dat_path):
+        raise SlotExportError(f'{dat_path} is missing')
+    with open(dat_path, 'rb') as dat_handle:
+        char, entries, _portraits = read_slot(cid, dat_handle, output_dir)
+        files = write_glb_export(char, entries, target_dir, state_cli.gui_dir(output_dir))
+    write_result(output_dir, {'id': _hex(cid), 'folder': target_dir, 'files': files, 'name': character_name(char)},
+                 glb_result_path(output_dir))
+    return files
+
+
+def write_result(output_dir: str, result: dict, path: str | None = None) -> None:
+    """The GUI's summary of the last export: ``id``, then ``folder`` + ``name`` (written; ``files`` too for
+    "Export as .glb") or ``error`` (aborted). ``path``: default ``result_path``."""
+    path = path or result_path(output_dir)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(result, f, indent=2)
@@ -441,7 +528,11 @@ def main(argv=None) -> int:
     parser.add_argument('id', metavar='0xNN', help='the slot (character ID)')
     parser.add_argument('--output-dir', default=state_cli.OUTPUT_DIR, help=argparse.SUPPRESS)
     parser.add_argument('--models-dir', default=MODELS_DIR, help=argparse.SUPPRESS)
+    parser.add_argument('--glb', metavar='DIR', help='write only a .glb of each model (textures embedded) into DIR '
+                                                     'instead of the .sluggie export')
     args = parser.parse_args(argv)
+    if args.glb:
+        return _main_glb(args)
     path = result_path(args.output_dir)
     if os.path.exists(path):
         os.remove(path)                          # a failed export leaves no stale result behind
@@ -460,6 +551,27 @@ def main(argv=None) -> int:
     slogger.info(f'{_hex(cid)} exported to {folder}', source=SOURCE)
     for name in files:
         slogger.info(f'  {name}', source=SOURCE)
+    return 0
+
+
+def _main_glb(args) -> int:
+    path = glb_result_path(args.output_dir)
+    if os.path.exists(path):
+        os.remove(path)                          # a failed export leaves no stale result behind
+    target_dir = os.path.abspath(args.glb)
+    try:
+        cid = slots.parse_id(args.id)
+        files = run_glb(cid, target_dir, args.output_dir)
+    except (RuntimeError, ValueError, OSError) as exc:
+        slogger.error(f'.glb export failed, nothing written: {exc}', source=SOURCE)
+        try:
+            write_result(args.output_dir, {'id': args.id, 'error': str(exc)}, path)
+        except OSError:
+            pass
+        return 1
+    slogger.info(f'{_hex(cid)}: {len(files)} .glb file(s) written to {target_dir}', source=SOURCE)
+    for name in files:
+        slogger.info(f'  {os.path.basename(name)}', source=SOURCE)
     return 0
 
 

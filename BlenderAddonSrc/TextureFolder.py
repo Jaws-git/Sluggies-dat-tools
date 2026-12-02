@@ -203,6 +203,35 @@ def convert(images, folder=None):
     return converted, notes
 
 
+_FORMAT_EXT = {'PNG': '.png', 'JPEG': '.jpg', 'TARGA': '.tga', 'TARGA_RAW': '.tga', 'BMP': '.bmp',
+               'TIFF': '.tif', 'WEBP': '.webp', 'OPEN_EXR': '.exr'}
+
+
+def unpack_into(image, folder):
+    """Write packed *image*'s bytes into *folder*, point the image at that
+    file and drop the packed copy. Never overwrites: a file with the same
+    bytes is reused, a taken name gets " (1)", ... Returns (path, written)."""
+    data = bytes(image.packed_file.data)
+    file_name = os.path.basename(bpy.path.abspath(image.filepath)) if image.filepath else ''
+    if not os.path.splitext(file_name)[1]:
+        stem = file_name or bpy.path.clean_name(os.path.splitext(image.name)[0])
+        file_name = stem + _FORMAT_EXT.get(image.file_format, '.png')
+    os.makedirs(folder, exist_ok=True)
+    path, there = _target(folder, file_name, _same_bytes(data), set())
+    if not there:
+        try:
+            with open(path, 'wb') as handle:
+                handle.write(data)
+        except OSError:
+            if os.path.isfile(path):
+                os.remove(path)   # a free name: the file is this call's own
+            raise
+    image.filepath = path
+    image.unpack(method='REMOVE')
+    image.reload()
+    return path, not there
+
+
 def collect(images, folder):
     """Copy *images* into *folder* and point them at the copies, relative to
     the .blend. Returns (images now in *folder*, files written, notes)."""

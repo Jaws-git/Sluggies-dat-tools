@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 import bpy
+from mathutils import Matrix
 
 from . import AnmExport
 from . import CustomSubmeshExport
@@ -33,6 +34,7 @@ from . import SurfacePlans
 from . import StadiumCollisionExport
 from . import TemplateSources
 from . import TextureConvert
+from . import TextureFolder
 from .SurfaceMaterials import _set_surface_material_metadata
 from .ImportBones import restore_donor_bones
 from .ModelCheckCore import ERROR, INFO, WARNING, Finding
@@ -502,6 +504,32 @@ def check_root_scale(context, scope):
         yield Finding("root_scale", WARNING, arm.name, "Root bone scale invalid",
                       f"{arm.name}: RootBoneScale must be three numbers; it is ignored on export.",
                       "reset_root_scale", {"armature": arm.name})
+
+
+def check_armature_center(context, scope):
+    arm = scope.armature
+    if arm is None or scope.for_export:
+        return
+    location = arm.matrix_world.translation
+    if core.armature_off_center(location):
+        x, y, z = location
+        yield Finding("armature_center", WARNING, arm.name, "Armature moved off center",
+                      f"{arm.name} is at ({x:.2f}, {y:.2f}, {z:.2f}), not at world center. "
+                      "Fix moves it back; its children follow.",
+                      "center_armature", {"armature": arm.name})
+
+
+def check_armature_scale(context, scope):
+    arm = scope.armature
+    if arm is None or scope.for_export:
+        return
+    scale = arm.matrix_world.to_scale()
+    if core.armature_scaled(scale):
+        x, y, z = scale
+        yield Finding("armature_scale", WARNING, arm.name, "Armature scaled",
+                      f"{arm.name} has scale ({x:.3g}, {y:.3g}, {z:.3g}), not 1. "
+                      "Fix resets it to 1; its children follow.",
+                      "reset_armature_scale", {"armature": arm.name})
 
 
 def check_texture_reimport_hint(context, scope):
@@ -1045,6 +1073,14 @@ def check_textures(context, scope):
 def _image_findings(scope, obj, mat, image, new, tex_dir, reserved):
     path = _image_path(image)
     fix_tex = {"image": image.name, "tex_dir": tex_dir} if tex_dir else {}
+    if image.packed_file is not None:
+        # Export unpacks it first (unpack_export_textures): nothing to tell there.
+        if not scope.for_export:
+            yield Finding("packed_image", WARNING, obj.name, "Packed texture",
+                          f"'{image.name}' ({mat.name}) is packed into the .blend. Export "
+                          "unpacks it into tex/; fix does it now.",
+                          "unpack_image" if tex_dir else None, fix_tex)
+        return
     if not path:
         yield Finding("image_path", ERROR, obj.name, "Image not saved",
                       f"Material image has no file path: {mat.name}. The fix saves it as a PNG "
@@ -1064,12 +1100,12 @@ def _image_findings(scope, obj, mat, image, new, tex_dir, reserved):
                       "image_to_tex" if tex_dir else None, fix_tex)
         return
     if not os.path.isfile(path):
-        packed = image.packed_file is not None
         what = "image" if convert else "PNG"
         yield Finding("image_missing", ERROR, obj.name, f"{what.capitalize()} file missing",
-                      f"'{mat.name}': the {what} {path} does not exist."
-                      + (" It is packed into the .blend; the fix writes it into tex/." if packed else ""),
-                      "image_to_tex" if packed and tex_dir else None, fix_tex if packed else {})
+                      f"'{mat.name}': the {what} {path} does not exist (Blender shows the surface "
+                      "purple). Find missing files searches a folder you pick for files of the same "
+                      "name and relinks every missing image it finds.",
+                      action_id="find_missing", action_args={"object": obj.name})
         return
     if convert and not scope.for_export:
         target = _export_file_name(path, tex_dir, True, reserved) if tex_dir \
@@ -1200,6 +1236,8 @@ CHECKS = [
     (check_donor_bones, False),
     (check_untracked_keys, False),
     (check_root_scale, False),
+    (check_armature_center, False),
+    (check_armature_scale, False),
     (check_mesh_props, False),
     (check_duplicate_claims, True),
     (check_armature_link, True),
@@ -1667,6 +1705,40 @@ def fix_image_to_tex(context, image, tex_dir):
         raise
 
 
+def fix_unpack_image(context, image, tex_dir):
+    img = _image(image)
+    if img.packed_file is not None:
+        TextureFolder.unpack_into(img, tex_dir)
+
+
+def unpack_export_textures(model, filepath, objects):
+    """Unpack the packed images of the Sluggies materials on *objects* into
+    the model's tex/ folder, before export reads them from disk. Returns the
+    file names written or reused; raises ValueError when one can't be."""
+    images = []
+    for obj in objects:
+        for mat in _materials(obj):
+            if not (mat.get("SurfaceId") or mat.get("SluggiesNewSurface")):
+                continue
+            for node in ExportTextures._connected_image_texture_nodes(mat):
+                image = node.image
+                if image is not None and image.packed_file is not None and image not in images:
+                    images.append(image)
+    if not images:
+        return []
+    _descriptors, tex_dir, _owns = ExportTextures._resolve_export_texture_context(filepath, model)
+    if not tex_dir:
+        raise ValueError("Packed textures, but no tex/ folder to unpack them into")
+    names = []
+    for image in images:
+        try:
+            path, _written = TextureFolder.unpack_into(image, tex_dir)
+        except (OSError, RuntimeError) as exc:
+            raise ValueError(f"'{image.name}' is packed and could not be unpacked into {tex_dir}: {exc}") from exc
+        names.append(os.path.basename(path))
+    return names
+
+
 def fix_copy_to_tex(context, image, tex_dir, reserved=()):
     img = _image(image)
     source = _image_path(img)
@@ -1730,6 +1802,20 @@ def fix_reset_root_scale(context, armature):
     _object(armature)['RootBoneScale'] = [1.0, 1.0, 1.0]
 
 
+def fix_center_armature(context, armature):
+    arm = _object(armature)
+    world = arm.matrix_world.copy()
+    world.translation = (0.0, 0.0, 0.0)
+    arm.matrix_world = world
+
+
+def fix_reset_armature_scale(context, armature):
+    """World scale 1, location and rotation kept."""
+    arm = _object(armature)
+    location, rotation, _scale = arm.matrix_world.decompose()
+    arm.matrix_world = Matrix.LocRotScale(location, rotation, None)
+
+
 def fix_bone_track(context, armature, bones):
     arm = _object(armature)
     for name in bones:
@@ -1748,6 +1834,7 @@ FIXES = {
     "material_defaults": fix_material_defaults,
     "save_image": fix_save_image,
     "image_to_tex": fix_image_to_tex,
+    "unpack_image": fix_unpack_image,
     "copy_to_tex": fix_copy_to_tex,
     "one_bone": fix_one_bone,
     "limit_weights": fix_limit_weights,
@@ -1756,6 +1843,8 @@ FIXES = {
     "restore_skeleton": fix_restore_skeleton,
     "renumber_bones": fix_renumber_bones,
     "reset_root_scale": fix_reset_root_scale,
+    "center_armature": fix_center_armature,
+    "reset_armature_scale": fix_reset_armature_scale,
     "bone_track": fix_bone_track,
 }
 # Fixes affect each other (a mode switch first, renaming bones last), so

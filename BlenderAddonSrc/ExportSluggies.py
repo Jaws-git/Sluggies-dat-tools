@@ -434,6 +434,17 @@ class SLUGGIES_OT_export(bpy.types.Operator, ExportHelper):
                 f"{len(candidates)} mesh(es) selected but the target JSON only defines "
                 f"{len(submeshes)} submesh(es). Make sure you are exporting to the correct file.")
 
+        # Packed textures are written into tex/ first: export reads files on disk.
+        try:
+            unpacked = ModelCheck.unpack_export_textures(
+                data["SluggiesModel"], self.filepath, candidates + custom_submesh_candidates)
+        except ValueError as exc:
+            raise ExportCancelled(str(exc)) from exc
+        if unpacked:
+            run.warnings.append(
+                f"Unpacked {len(unpacked)} packed texture(s) into tex/: {', '.join(unpacked)}. "
+                "Save the .blend to keep them unpacked.")
+
         # The Check Models error checks on the selected model, before anything
         # is encoded (ModelCheck is imported in the function: it imports this
         # module).

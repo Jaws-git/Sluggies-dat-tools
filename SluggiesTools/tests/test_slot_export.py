@@ -210,6 +210,27 @@ class GuiTests(unittest.TestCase):
         self.assertIn('dt_na.dat', result['error'])
         self.assertNotIn('folder', result)
 
+    def test_glb_command_and_result(self):
+        self.assertEqual(gui_grid.glb_export_command(0x4A, 'C:/out'), ('--export-slot-glb', '0x4A', 'C:/out'))
+        self.assertNotIn('--export-slot-glb', gui_grid.WRITING_FLAGS)      # reads the game only: no re-read
+        self.assertEqual(os.path.basename(gui_grid.SLOT_GLB_EXPORT_REL), slot_export.GLB_RESULT_FILE)
+        with tempfile.TemporaryDirectory() as out:
+            self.assertIsNone(gui_grid.glb_export_result(out))
+            target = os.path.join(out, 'glb')
+            self.assertEqual(slot_export.main(['0x4A', '--output-dir', out, '--glb', target]), 1)
+            with open(slot_export.glb_result_path(out), 'r', encoding='utf-8') as f:
+                result = json.load(f)
+            self.assertFalse(os.path.exists(target))                        # nothing written on failure
+        self.assertIn('dt_na.dat', result['error'])
+
+    def test_pick_glb_number(self):
+        with tempfile.TemporaryDirectory() as target:
+            models = ['78277664_mario.gpl', '78711424_L_mario.gpl']
+            self.assertEqual(slot_export.pick_glb_number('Mario', models, target), 1)
+            open(os.path.join(target, '78711424_L_mario_Mario01.gpl.GLB'), 'wb').close()   # case ignored
+            self.assertEqual(slot_export.pick_glb_number('Mario', models, target), 2)
+            self.assertEqual(slot_export.pick_glb_number('Mario', models, os.path.join(target, 'new')), 1)
+
     def test_keys_match(self):
         self.assertEqual(slot_export.DONOR_KEY, main.DONOR_ENTRY_KEY)
 

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 if __package__:
     from .grid_common import (
-        GAMEPLAY, GAME_WIDE, PACKAGE_EXPORT_REL, PACKAGE_EXTENSION, PACK_EXTENSION, SLOT_EXPORT_REL,
+        GAMEPLAY, GAME_WIDE, PACKAGE_EXPORT_REL, PACKAGE_EXTENSION, PACK_EXTENSION, SLOT_EXPORT_REL, SLOT_GLB_EXPORT_REL,
         _BUILD_LINE, hex_id,
     )
     from .grid_state import (
@@ -21,7 +21,7 @@ if __package__:
     )
 else:
     from grid_common import (
-        GAMEPLAY, GAME_WIDE, PACKAGE_EXPORT_REL, PACKAGE_EXTENSION, PACK_EXTENSION, SLOT_EXPORT_REL,
+        GAMEPLAY, GAME_WIDE, PACKAGE_EXPORT_REL, PACKAGE_EXTENSION, PACK_EXTENSION, SLOT_EXPORT_REL, SLOT_GLB_EXPORT_REL,
         _BUILD_LINE, hex_id,
     )
     from grid_state import (
@@ -54,6 +54,22 @@ def export_toast(code: int, result: dict | None) -> str | None:
     if not folder or not os.path.isdir(folder):
         return None
     return f'{os.path.basename(os.path.normpath(folder))} has been created in 2_Output_Assets'
+
+
+def glb_export_command(cid: int, folder: str) -> tuple:
+    """Export as .glb: only a .glb of each of the slot's models (textures embedded) into ``folder``."""
+    return ('--export-slot-glb', hex_id(cid), folder)
+
+
+def glb_export_result(root_dir: str) -> dict | None:
+    """The last "Export as .glb" result (``Roster/slot_export``): ``folder`` + ``files`` when it wrote them,
+    ``error`` when it aborted; None when there is none (it crashed before writing it)."""
+    try:
+        with open(os.path.join(root_dir, SLOT_GLB_EXPORT_REL), 'r', encoding='utf-8') as f:
+            result = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return result if isinstance(result, dict) else None
 
 
 def package_name(state: dict | None, cid: int) -> str:

@@ -97,7 +97,7 @@ class Archive(FileChunk):
                 _log_noncritical('failed analyzing in archive', e)
                 pass
 
-    def toFile(self, outdir, export_tex=True, export_glb=False, untangle_context=None):
+    def toFile(self, outdir, export_tex=True, export_glb=False, untangle_context=None, embed_textures=False):
         if not len(self.success):
             return
         archivedir = outdir + str(self.absolute) + '/'
@@ -105,7 +105,8 @@ class Archive(FileChunk):
             os.mkdir(archivedir)
         for success in self.success:
             f = self.files[success]
-            f.toFile(archivedir, export_tex=export_tex, export_glb=export_glb, untangle_context=untangle_context)
+            f.toFile(archivedir, export_tex=export_tex, export_glb=export_glb, untangle_context=untangle_context,
+                     embed_textures=embed_textures)
 
 # This is not the mdl0 format, I think I just called the class that for some reason
 class Model0(FileChunk):
@@ -182,7 +183,9 @@ class Model0(FileChunk):
             boneInfluences +=[BoneInfluence(geoBone, 256, i, (100, 100, 100), 'Non-skinned assumption') for i in range(self.GPL.geoDescriptors[geoID].layout.DOPositionHeader.numPositions)]
         return boneInfluences
 
-    def toFile(self, outdir, export_tex=True, export_glb=False, untangle_context=None):
+    def toFile(self, outdir, export_tex=True, export_glb=False, untangle_context=None, embed_textures=False):
+        """``embed_textures``: the .glb carries its PNGs inside instead of naming them by URI (a .glb that
+        travels alone, ``Roster/slot_export.write_glb_export``)."""
         try:
             file_dir = outdir + self.name
             glb_exists = os.path.exists(os.path.join(file_dir, self.name + '.glb'))
@@ -206,7 +209,7 @@ class Model0(FileChunk):
                 partner = None
                 if self.TEXPalette is None and geo_name and geo_name.startswith('L_'):
                     partner = _GLB_PARTNER_TEXTURES.get((outdir, geo_name[2:]))
-                glb_export.write_glb(data, file_dir, self.name, partner=partner)
+                glb_export.write_glb(data, file_dir, self.name, partner=partner, embed=embed_textures)
             if geo_name and data.textures:
                 _GLB_PARTNER_TEXTURES[(outdir, geo_name)] = (self.name, dict(data.textures))
         except Exception as e:

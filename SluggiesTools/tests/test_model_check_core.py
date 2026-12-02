@@ -124,6 +124,18 @@ class TestBones(unittest.TestCase):
         self.assertFalse(core.root_bone_scale_ok("abc"))
         self.assertFalse(core.root_bone_scale_ok([1, float("nan"), 1]))
 
+    def test_armature_off_center(self):
+        self.assertFalse(core.armature_off_center([0.0, 0.0, 0.0]))
+        self.assertFalse(core.armature_off_center([0.03, 0.03, 0.0]))   # 0.042
+        self.assertTrue(core.armature_off_center([0.0, 0.0, 0.06]))
+        self.assertTrue(core.armature_off_center([0.04, 0.04, 0.0]))    # 0.057
+
+    def test_armature_scaled(self):
+        self.assertFalse(core.armature_scaled([1.0, 1.0, 1.0]))
+        self.assertFalse(core.armature_scaled([1.00001, 1.0, 0.99999]))
+        self.assertTrue(core.armature_scaled([1.0, 1.0, 1.1]))
+        self.assertTrue(core.armature_scaled([-1.0, 1.0, 1.0]))
+
 
 class TestWeights(unittest.TestCase):
     def test_unweighted_uses_allowed_ancestors(self):

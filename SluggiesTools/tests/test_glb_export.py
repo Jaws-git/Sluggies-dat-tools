@@ -240,6 +240,27 @@ class GlbExportTests(unittest.TestCase):
         self.assertEqual(sorted(i['uri'] for i in gl['images']), [prefix + 'cutout.png', prefix + 'opaque.png'])
         self.assertEqual({m['name']: m.get('alphaMode') for m in gl['materials']}, {'tex0': None, 'tex1': 'MASK'})
 
+    def test_embedded_textures_travel_inside_the_glb(self):
+        # "Export as .glb" writes the .glb files alone: the PNGs go into the binary chunk, the partner's too.
+        lod_dir = os.path.join(self.tmp.name, '2_L_model')
+        os.makedirs(lod_dir)
+        shutil.copytree(os.path.join(self.tmp.name, 'tex'), os.path.join(self.tmp.name, '1_model', 'tex'))
+        data = _model_data()
+        data.textures = {}
+        path = glb_export.write_glb(data, lod_dir, 'L_model', partner=('1_model', {0: 'opaque.png', 1: 'cutout.png'}),
+                                    embed=True)
+        with open(path, 'rb') as f:
+            raw = f.read()
+        header, gl, _ = _read(raw)
+        binary = raw[28 + header['json_len']:]
+        for image in gl['images']:
+            self.assertNotIn('uri', image)
+            self.assertEqual(image['mimeType'], 'image/png')
+            view = gl['bufferViews'][image['bufferView']]
+            self.assertEqual(binary[view['byteOffset']:view['byteOffset'] + 8], b'\x89PNG\r\n\x1a\n')
+        self.assertEqual({m['name']: m.get('alphaMode') for m in gl['materials']}, {'tex0': None, 'tex1': 'MASK'})
+        self.test_container_is_valid_glb()
+
     def test_model_without_bones_is_a_plain_scene(self):
         data = _model_data()
         data.bones, data.model.SKN = [], None

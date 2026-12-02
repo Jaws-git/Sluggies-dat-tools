@@ -50,6 +50,7 @@ SIZE = 'Set size...'                # the row below's first column, under Rename
 ANIM_DIR_SETTING = 'grid_last_anim_dir'   # the GUI settings key: the folder the last .anm came from
 LOAD_PACKAGE = 'Import .sluggiezip package...'   # above Import .slgmodel...: every aspect of a package at once
 PACKAGE_DIR_SETTING = 'grid_last_package_dir'    # the GUI settings key: the folder the last package was saved / loaded in
+GLB_DIR_SETTING = 'grid_last_glb_dir'           # the GUI settings key: the folder "Export as .glb" last wrote to
 SLUGGIE_DIR_SETTING = 'grid_last_sluggie_dir'   # the GUI settings key: the folder the last slot/equipment .sluggie came from
 IMAGE_DIR_SETTING = 'grid_last_image_dir'       # the GUI settings key: the folder the last portrait image came from
 PACK_DIR_SETTING = 'grid_last_pack_dir'         # the GUI settings key: the folder the last roster pack was loaded / saved in

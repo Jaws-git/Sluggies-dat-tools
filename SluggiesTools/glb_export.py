@@ -152,11 +152,12 @@ def _owner_bone(bones, geom_ind):
     return owners[-1] if owners else None
 
 
-def model_data_to_glb(data, name="model", tex_dir=None, textures=None, tex_uri_prefix="tex/"):
+def model_data_to_glb(data, name="model", tex_dir=None, textures=None, tex_uri_prefix="tex/", embed=False):
     """Bytes of a .glb for a model0.ModelData. `tex_dir` is the folder holding the
     exported PNGs (used to give textures with alpha a MASK material). `textures`
     ({index: png name}) overrides data.textures, with `tex_uri_prefix` the URI path to
-    them relative to the .glb (for an L_ model: its partner's)."""
+    them relative to the .glb (for an L_ model: its partner's). `embed`: store each PNG
+    in the .glb's binary chunk instead (a PNG missing from `tex_dir` keeps its URI)."""
     g = _Glb()
     gl = g.gltf
     order, nodes, node_of, roots, world = _bone_nodes(data.bones)
@@ -175,7 +176,12 @@ def model_data_to_glb(data, name="model", tex_dir=None, textures=None, tex_uri_p
         if k not in textures:
             return None
         if k not in mat_of:
-            gl["images"].append({"name": f"tex{k}", "uri": f"{tex_uri_prefix}{textures[k]}"})
+            png = os.path.join(tex_dir, textures[k]) if tex_dir else None
+            if embed and png and os.path.isfile(png):
+                with open(png, "rb") as f:
+                    gl["images"].append({"name": f"tex{k}", "mimeType": "image/png", "bufferView": g.view(f.read())})
+            else:
+                gl["images"].append({"name": f"tex{k}", "uri": f"{tex_uri_prefix}{textures[k]}"})
             gl["textures"].append({"source": len(gl["images"]) - 1, "sampler": 0})
             tex_of[k] = len(gl["textures"]) - 1
             mat = {"name": f"tex{k}", "doubleSided": True,
@@ -283,10 +289,10 @@ def model_data_to_glb(data, name="model", tex_dir=None, textures=None, tex_uri_p
     return g.glb()
 
 
-def write_glb(data, out_dir, name, partner=None):
+def write_glb(data, out_dir, name, partner=None, embed=False):
     """Write <out_dir>/<name>.glb. `partner` is (folder name, {index: png name}) of the
     high-poly model whose textures an L_ model binds; the folder must be a sibling of
-    `out_dir`'s model folder."""
+    `out_dir`'s model folder. `embed`: the PNGs go inside the .glb (model_data_to_glb)."""
     tex_dir = os.path.join(out_dir, "tex")
     textures, prefix = None, "tex/"
     if partner is not None:
@@ -295,5 +301,6 @@ def write_glb(data, out_dir, name, partner=None):
         prefix = f"../{folder}/tex/"
     path = os.path.join(out_dir, name + ".glb")
     with open(path, "wb") as f:
-        f.write(model_data_to_glb(data, name=name, tex_dir=tex_dir, textures=textures, tex_uri_prefix=prefix))
+        f.write(model_data_to_glb(data, name=name, tex_dir=tex_dir, textures=textures, tex_uri_prefix=prefix,
+                                  embed=embed))
     return path
