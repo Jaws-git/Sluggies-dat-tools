@@ -935,8 +935,9 @@ def _rigid_rebuild_new_surface_group(
         elif record[0] == 3:
             record[2] = f'{_custom_submesh_type3_setting(layout):08x}'
     drawing_index = len(records) - 1
-    if records[drawing_index][0] != 7:
-        raise ValueError(f"{label}: new surface '{surface.surface_key}' template does not end in a Type-7 record")
+    if records[drawing_index][0] not in (6, 7):     # Type 6 draws on a surface without a Type 7 (map objects)
+        raise ValueError(f"{label}: new surface '{surface.surface_key}' template does not end in a Type-6 or "
+                         'Type-7 record')
 
     texture_index = surface.texture_assignment.donor_texture_index
     if texture_index is None:

@@ -382,8 +382,9 @@ def _custom_submesh_derived_records(submesh0_states: list, surface_id: str) -> l
         [4, b'\x00\x00\x00', _CUSTOM_SUBMESH_TYPE4_BY_UV_COUNT[uv_count]],
         [3, b'\x00\x00\x00', '00000000'],  # placeholder; regenerated below
         _rec(type6),
-        _rec(type7),
     ]
+    if type7 is not None:   # a map object's surface may have no Type 7: its Type 6 record draws
+        records.append(_rec(type7))
     return records
 
 

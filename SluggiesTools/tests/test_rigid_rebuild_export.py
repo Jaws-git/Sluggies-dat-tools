@@ -665,7 +665,7 @@ class ExporterGlueTests(unittest.TestCase):
     def setUp(self):
         self.helpers = _load(EXPORTER_PATH, {
             '_find_new_materials', 'NEW_SURFACE_BODY_MESSAGE', '_empty_image_node_errors',
-            '_partial_move_error', '_connected_image_texture_nodes',
+            '_partial_move_error', '_connected_image_texture_nodes', '_material_uses_nodes',
         }, {'struct': struct, '_to_bytes': lambda value: base64.b64decode(value), 'RigidRebuildExport': rre})
         self.rigid_sub = {'VertexBuffer': {'VertexBufferCompCount': 3},
                           'DisplayStates': [{'SurfaceId': 'sm1_ds5', 'FaceCount': 2}]}
@@ -742,7 +742,7 @@ class ExporterGlueTests(unittest.TestCase):
 
     def test_texture_resolver_skips_new_surface_materials(self):
         helpers = _load(EXPORTER_PATH, {'_resolve_material_texture_changes', '_connected_image_texture_nodes',
-                                        '_template_signature', '_TEMPLATE_UNLENT_FIELDS'},
+                                        '_material_uses_nodes', '_template_signature', '_TEMPLATE_UNLENT_FIELDS'},
                         {'json': __import__('json'), 'os': __import__('os')})
         new_surface = _Mat('brim', SurfaceId='sm1_new0', SluggiesNewSurface=True)
         new_surface.use_nodes = False

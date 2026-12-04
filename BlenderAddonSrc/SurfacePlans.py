@@ -16,6 +16,7 @@ from . import TextureFolder
 from .ExportTextures import (
     _connected_image_texture_nodes,
     _custom_submesh_template_texture_index,
+    _material_uses_nodes,
     _resolve_export_texture_context,
 )
 from .SurfaceMaterials import (
@@ -379,7 +380,7 @@ def _material_output_node(tree):
 def _shader_color_input(mat):
     """The unlinked Base Color/Color input of the shader *mat* draws with, or None."""
     tree = getattr(mat, 'node_tree', None)
-    if tree is None or not getattr(mat, 'use_nodes', True):
+    if tree is None or not _material_uses_nodes(mat):
         return None
     output = _material_output_node(tree)
     surface = output.inputs.get('Surface') if output is not None else None

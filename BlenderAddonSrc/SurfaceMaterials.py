@@ -33,7 +33,8 @@ def _new_image_texture_node(nodes, right_x, y):
 
 def _build_material_nodes(mat, image, wrap_s=1):
     """Replace *mat*'s node tree with the importer's texture tree (see _create_material)."""
-    mat.use_nodes = True
+    if bpy.app.version < (5, 0, 0):  # 5.0+ always uses nodes; use_nodes is deprecated there
+        mat.use_nodes = True
     nodes = mat.node_tree.nodes
     links = mat.node_tree.links
     nodes.clear()

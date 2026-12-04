@@ -426,9 +426,7 @@ class SLUGGIES_OT_export(bpy.types.Operator, ExportHelper):
 
         if not candidates and not custom_submesh_candidates and not collision_objects:
             raise ExportCancelled(
-                "No selected mesh objects with Sluggies custom properties found. "
-                "Import the JSON first, then select the meshes you want to export.")
-
+                "No exportable object(s) selected.")
         if len(candidates) > len(submeshes):
             raise ExportCancelled(
                 f"{len(candidates)} mesh(es) selected but the target JSON only defines "

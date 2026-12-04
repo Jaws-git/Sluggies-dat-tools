@@ -5,6 +5,7 @@ import bmesh
 import bpy
 
 from . import ModelCheckCore
+from .ExportTextures import _material_uses_nodes
 
 
 # Corner attribute that carries custom normals through the loose-geometry delete.
@@ -139,7 +140,7 @@ def _remove_unreachable_nodes(material):
     """Delete the nodes of *material* that never reach its active Material
     Output (through unmuted links), other outputs included, and frames left
     empty. A material without an output is left alone."""
-    if material.node_tree is None or not getattr(material, 'use_nodes', True):
+    if material.node_tree is None or not _material_uses_nodes(material):
         return 0
     tree = material.node_tree
     outputs = [n for n in tree.nodes if n.type == 'OUTPUT_MATERIAL']
@@ -179,7 +180,7 @@ def _remove_non_color_links(material):
     """Unlink every input of the material's shader nodes except their colour
     and shader inputs, and every Material Output input except Surface: Sluggers
     surfaces take only a colour texture. Returns the links removed."""
-    if material.node_tree is None or not getattr(material, 'use_nodes', True):
+    if material.node_tree is None or not _material_uses_nodes(material):
         return 0
     tree = material.node_tree
     doomed = []

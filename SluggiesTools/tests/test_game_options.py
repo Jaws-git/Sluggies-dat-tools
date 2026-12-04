@@ -34,7 +34,8 @@ def synthetic_dol(extra_words: dict[int, int] | None = None, blobs=()) -> bytes:
     sites = HOOK_SITES | (extra_words or {})
     groups = []     # hook sites close together share one section (the data slots run out otherwise)
     for site in sorted(sites):
-        if groups and site - groups[-1][-1] < 0x80000:
+        if (groups and site - groups[-1][-1] < 0x80000
+                and not any(groups[-1][-1] < address < site for address, _ in blobs)):  # a blob's section between
             groups[-1].append(site)
         else:
             groups.append([site])

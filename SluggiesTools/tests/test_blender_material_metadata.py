@@ -65,6 +65,7 @@ def _load_texture_helpers():
     tree = ast.parse(EXPORTER_PATH.read_text(encoding='utf-8'))
     names = {
         '_connected_image_texture_nodes',
+        '_material_uses_nodes',
         '_resolve_material_texture_changes',
         '_resolve_export_texture_context',
         '_partner_added_texture_descriptors',

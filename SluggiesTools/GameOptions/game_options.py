@@ -671,6 +671,148 @@ def _all_items_stub(base: int, site: int) -> Asm:
     return a
 
 
+# ------------------------------------------------- Daisy Cruiser night tables
+
+# Daisy Cruiser's gimmick controller (GmModel::CBbGimmickCtrlDaisy, vtable 0x806A326C) runs the ten breakable
+# tables by day and the Blooper with its four fish at night, switching on its variant (+0xC: 0 day). The two
+# sets use different fields of the controller and of its replay record, and the hit callbacks switch on the
+# object id, so the night version can run both. Everything is written in place (no stub, no added section):
+#  - object lists: the day list (table, broken table; 0x80646628) lies directly in front of the night list
+#    (ten entries, 0x80646650), so the night version takes the day list's address with twelve entries. Entry
+#    i loads into object slot 0x30 + i: the tables keep the day's slots 0x30 / 0x31 and the night objects
+#    move up by two, so every slot number in the night code (``li r4``) is raised by two, and the stadium's
+#    per-entry flag byte of night entry 3 moves from index 3 to 5;
+#  - the table setup (0x802E2660) loses its two "day only" tests and sets the table count itself (the first
+#    test's words); the night setup (0x802E2A68), which the night branch calls wherever the day branch calls
+#    the table setup (first setup, respawn, reset), ends by jumping into it (its epilogue with ``lmw``);
+#  - per-play reset, replay save and replay restore: the night branch follows the day branch directly, so
+#    the day branch runs first and then leaves only when the variant is 0. The reset's loop counts to ten
+#    instead of the count byte and the restore drops a call of an empty virtual function to make room.
+# The night list then names members 0 and 1 of the night object archive (dt_na.dat dir 136 file 18), which
+# are empty in the stock game: with the option on and the archive unchanged, Daisy Cruiser night does not
+# load. ``Debug/daisy_night_tables.py`` fills them from the day archive and turns the option on.
+DAISY_NIGHT_SLOTS = ((0x802DDBEC, 0x30), (0x802DDC04, 0x32), (0x802DDC14, 0x37), (0x802DDC24, 0x38),
+                     (0x802DDC34, 0x31), (0x802DE35C, 0x34), (0x802DE3CC, 0x34), (0x802DE3FC, 0x36),
+                     (0x802DF428, 0x34), (0x802E0078, 0x35), (0x802E0984, 0x36), (0x802E09E4, 0x39),
+                     (0x802E51A0, 0x34))                                 # li r4,slot
+DAISY_SLOT_SHIFT = 2                                                     # the day list's two entries come first
+DAISY_PATCHES = (
+    Patch(0x8064680C, 0x80646650, 0x80646628),      # night list -> the day list, which the night list follows
+    Patch(0x8064683C, 0x0002000A, 0x0002000C),      # list lengths, day / night: 10 -> 12
+    Patch(0x806468BC, 0x00000001, 0x00000000),      # per-entry flag bytes of the stadium: entry 3 ...
+    Patch(0x806468C0, 0x00000000, 0x00010000),      # ... is entry 5 now
+) + tuple(Patch(site, 0x38800000 | slot, 0x38800000 | slot + DAISY_SLOT_SHIFT) for site, slot in DAISY_NIGHT_SLOTS) + (
+    Patch(0x802E2674, 0x8003000C, 0x3800000A),      # table setup: lwz r0,0xC(r3) -> li r0,10
+    Patch(0x802E267C, 0x2C000000, 0x981F002E),      # cmpwi r0,0 -> stb r0,0x2E(r31) (the table count)
+    Patch(0x802E2680, 0x40820154, 0x60000000),      # bne (not day: leave) -> nop
+    Patch(0x802E274C, 0x40820088, 0x60000000),      # the same test before the positions -> nop
+    Patch(0x802E2B78, 0x83E1002C, 0x7FE3FB78),      # night setup's end: lwz r31 -> mr r3,r31
+    Patch(0x802E2B7C, 0x83C10028, 0xBB810020),      # lwz r30 -> lmw r28,0x20(r1)
+    Patch(0x802E2B80, 0x83A10024, 0x7C0803A6),      # lwz r29 -> mtlr r0
+    Patch(0x802E2B84, 0x83810020, 0x38210030),      # lwz r28 -> addi r1,r1,0x30
+    Patch(0x802E2B88, 0x7C0803A6, 0x4BFFFAD8),      # mtlr r0 -> b 0x802E2660 (the table setup)
+    Patch(0x802DEDA4, 0x4082007C, 0x60000000),      # per-play reset: bne night -> nop
+    Patch(0x802DEE0C, 0x881B002E, 0x281E000A),      # loop end: lbz r0,0x2E(r27) -> cmplwi r30,10
+    Patch(0x802DEE10, 0x57C3063E, 0x4180FFC0),      # clrlwi r3,r30,24 -> blt 0x802DEDD0
+    Patch(0x802DEE14, 0x7C030040, 0x801B000C),      # cmplw r3,r0 -> lwz r0,0xC(r27)
+    Patch(0x802DEE18, 0x4180FFB8, 0x2C000000),      # blt 0x802DEDD0 -> cmpwi r0,0
+    Patch(0x802DEE1C, 0x48000670, 0x41820670),      # b 0x802DF48C -> beq (day: done)
+    Patch(0x802DEE20, 0x83C30030, 0x83DB0030),      # night branch: lwz r30,0x30(r3) -> (r27)
+    Patch(0x802E4724, 0x40820058, 0x60000000),      # replay save: bne night -> nop
+    Patch(0x802E4778, 0x48000138, 0x41820138),      # b 0x802E48B0 -> beq (cr0 still holds the variant test)
+    Patch(0x802E4924, 0x40820098, 0x60000000),      # replay restore: bne night -> nop
+    Patch(0x802E49A4, 0x819A0000, 0x801A000C),      # lwz r12,0(r26) -> lwz r0,0xC(r26)
+    Patch(0x802E49A8, 0x7F43D378, 0x2C000000),      # mr r3,r26 -> cmpwi r0,0
+    Patch(0x802E49AC, 0x818C0010, 0x418208C8),      # lwz r12,0x10(r12) -> beq 0x802E5274 (day: done)
+    Patch(0x802E49B0, 0x7D8903A6, 0x7F43D378),      # mtctr r12 -> mr r3,r26
+    Patch(0x802E49B4, 0x4E800421, 0x7F64DB78),      # bctrl -> mr r4,r27 (the record)
+    Patch(0x802E49B8, 0x480008BC, 0x60000000),      # b 0x802E5274 -> nop
+    Patch(0x802E52E4, 0x4182000C, 0x4800000C),      # "a table near this point": beq (day) -> b
+)
+
+# The tables follow the deck's roll (the collision world, r13-0x148, holds the roll: +0x1C angle, +0x20 sine,
+# +0x24 cosine; the deck turns about the Z axis through the origin, and stock code turns only the string of
+# lights with it). Room: three of the inlined "roll back to 0" sequences (24 words each) become a call of one
+# shared routine at 0x802DEB1C; the freed words hold the table code. Only list entries with flag 0x01000000 get
+# the per-frame object callback (fn_802E0658: r4 id, r5 handle, r6 instance): the broken table (0x94) has it,
+# the table (0x93) has not, and the flag does more than that. So the broken table's call, which comes for all
+# 10 instances whether shown or not, places both: position = the layout position turned by the angle, rotation
+# = (0, 0, angle), for its own handle and for slot 0x30's, then on to the stock branch
+# (0x802DE2C4 -> 0x802E5D98 -> 0x802DEB4C).
+DAISY_ROLL_PATCHES = (
+    Patch(0x802DE2BC, 0x830DFEB8, 0x48000861),      # bl 0x802deb1c
+    Patch(0x802DE2C0, 0x38000000, 0x4800005C),      # b 0x802de31c
+    Patch(0x802DE2C4, 0x980DF528, 0x806DFEB8),      # lwz r3, -0x148(r13)
+    Patch(0x802DE2C8, 0x2C180000, 0x2C030000),      # cmpwi r3, 0
+    Patch(0x802DE2CC, 0x41820050, 0x4182089C),      # beq 0x802deb68
+    Patch(0x802DE2D0, 0x6C008000, 0x881B002F),      # lbz r0, 0x2f(r27)
+    Patch(0x802DE2D4, 0x900100EC, 0x1C000078),      # mulli r0, r0, 0x78
+    Patch(0x802DE2D8, 0xC8429FE0, 0x1C9D000C),      # mulli r4, r29, 0xc
+    Patch(0x802DE2DC, 0xC80100E8, 0x7C840214),      # add r4, r4, r0
+    Patch(0x802DE2E0, 0xC0229FDC, 0x3C848071),      # addis r4, r4, -0x7f8f
+    Patch(0x802DE2E4, 0xEC401028, 0x3884B1B8),      # addi r4, r4, -0x4e48
+    Patch(0x802DE2E8, 0xC0029FD8, 0xC0240000),      # lfs f1, 0(r4)
+    Patch(0x802DE2EC, 0xEC2100B2, 0xC0440004),      # lfs f2, 4(r4)
+    Patch(0x802DE2F0, 0xEFA00072, 0xC0040008),      # lfs f0, 8(r4)
+    Patch(0x802DE2F4, 0xD3B8001C, 0xC0630020),      # lfs f3, 0x20(r3)
+    Patch(0x802DE2F8, 0xFC20E890, 0xC0830024),      # lfs f4, 0x24(r3)
+    Patch(0x802DE2FC, 0x4825FD6D, 0xD0010010),      # stfs f0, 0x10(r1)
+    Patch(0x802DE300, 0xD0380020, 0xEC0200F2),      # fmuls f0, f2, f3
+    Patch(0x802DE304, 0xFC20E890, 0xECA10138),      # fmsubs f5, f1, f4, f0
+    Patch(0x802DE308, 0x4825FD6D, 0xEC020132),      # fmuls f0, f2, f4
+    Patch(0x802DE30C, 0xD0380024, 0xECC100FA),      # fmadds f6, f1, f3, f0
+    Patch(0x802DE310, 0xFC20E890, 0xD0A10008),      # stfs f5, 8(r1)
+    Patch(0x802DE314, 0x4825FD79, 0x48007A84),      # b 0x802e5d98
+    Patch(0x802DEB14, 0x834DFEB8, 0x48000009),      # bl 0x802deb1c
+    Patch(0x802DEB18, 0x38000000, 0x4800005C),      # b 0x802deb74
+    Patch(0x802DEB1C, 0x980DF528, 0x806DFEB8),      # lwz r3, -0x148(r13)
+    Patch(0x802DEB20, 0x2C1A0000, 0x38000000),      # li r0, 0
+    Patch(0x802DEB24, 0x41820050, 0x980DF528),      # stb r0, -0xad8(r13)
+    Patch(0x802DEB28, 0x6C008000, 0x2C030000),      # cmpwi r3, 0
+    Patch(0x802DEB2C, 0x900100C4, 0x4D820020),      # beqlr
+    Patch(0x802DEB30, 0xC8429FE0, 0xC002A000),      # lfs f0, -0x6000(r2)
+    Patch(0x802DEB34, 0xC80100C0, 0xC0229FD8),      # lfs f1, -0x6028(r2)
+    Patch(0x802DEB38, 0xC0229FDC, 0xD003001C),      # stfs f0, 0x1c(r3)
+    Patch(0x802DEB3C, 0xEC401028, 0xD0030020),      # stfs f0, 0x20(r3)
+    Patch(0x802DEB40, 0xC0029FD8, 0xD0230024),      # stfs f1, 0x24(r3)
+    Patch(0x802DEB44, 0xEC2100B2, 0xD0030028),      # stfs f0, 0x28(r3)
+    Patch(0x802DEB48, 0xEF800072, 0x4E800020),      # blr
+    Patch(0x802DEB4C, 0xD39A001C, 0x7C1EE040),      # cmplw r30, r28
+    Patch(0x802DEB50, 0xFC20E090, 0x40820018),      # bne 0x802deb68
+    Patch(0x802DEB54, 0x4825F515, 0x7FE3FB78),      # mr r3, r31
+    Patch(0x802DEB58, 0xD03A0020, 0x38800030),      # li r4, 0x30
+    Patch(0x802DEB5C, 0xFC20E090, 0x480A11ED),      # bl 0x8037fd48
+    Patch(0x802DEB60, 0x4825F515, 0x7C7E1B78),      # mr r30, r3
+    Patch(0x802DEB64, 0xD03A0024, 0x48007258),      # b 0x802e5dbc
+    Patch(0x802DEB68, 0xFC20E090, 0x7F63DB78),      # mr r3, r27
+    Patch(0x802DEB6C, 0x4825F521, 0x7FA6EB78),      # mr r6, r29
+    Patch(0x802DEB70, 0xD03A0028, 0x48001B34),      # b 0x802e06a4
+    Patch(0x802E0684, 0x41820020, 0x4182DC40),      # beq 0x802de2c4
+    Patch(0x802E5D90, 0x834DFEB8, 0x4BFF8D8D),      # bl 0x802deb1c
+    Patch(0x802E5D94, 0x38000000, 0x4800005C),      # b 0x802e5df0
+    Patch(0x802E5D98, 0x980DF528, 0xD0C1000C),      # stfs f6, 0xc(r1)
+    Patch(0x802E5D9C, 0x2C1A0000, 0xC0E3001C),      # lfs f7, 0x1c(r3)
+    Patch(0x802E5DA0, 0x41820050, 0xC002A000),      # lfs f0, -0x6000(r2)
+    Patch(0x802E5DA4, 0x6C008000, 0xD0010014),      # stfs f0, 0x14(r1)
+    Patch(0x802E5DA8, 0x900100C4, 0xD0010018),      # stfs f0, 0x18(r1)
+    Patch(0x802E5DAC, 0xC8429FE0, 0xD0E1001C),      # stfs f7, 0x1c(r1)
+    Patch(0x802E5DB0, 0xC80100C0, 0x806DF788),      # lwz r3, -0x878(r13)
+    Patch(0x802E5DB4, 0xC0229FDC, 0x83E30004),      # lwz r31, 4(r3)
+    Patch(0x802E5DB8, 0xEC401028, 0x7F9EE378),      # mr r30, r28
+    Patch(0x802E5DBC, 0xC0029FD8, 0x7FE3FB78),      # mr r3, r31
+    Patch(0x802E5DC0, 0xEC2100B2, 0x7FC4F378),      # mr r4, r30
+    Patch(0x802E5DC4, 0xEFC00072, 0x38A10008),      # addi r5, r1, 8
+    Patch(0x802E5DC8, 0xD3DA001C, 0x7FA6EB78),      # mr r6, r29
+    Patch(0x802E5DCC, 0xFC20F090, 0x4809BEE1),      # bl 0x80381cac
+    Patch(0x802E5DD0, 0x48258299, 0x7FE3FB78),      # mr r3, r31
+    Patch(0x802E5DD4, 0xD03A0020, 0x7FC4F378),      # mr r4, r30
+    Patch(0x802E5DD8, 0xFC20F090, 0x38A10014),      # addi r5, r1, 0x14
+    Patch(0x802E5DDC, 0x48258299, 0x7FA6EB78),      # mr r6, r29
+    Patch(0x802E5DE0, 0xD03A0024, 0x4809BEE5),      # bl 0x80381cc4
+    Patch(0x802E5DE4, 0xFC20F090, 0x4BFF8D68),      # b 0x802deb4c
+)
+
+
 OPTIONS = (
     Option('cpu_vs_cpu', 'CPU vs CPU (hold A + Minus on controller 1 while confirming)',
            (Hook(CPU_SITE, CPU_STOCK, _cpu_vs_cpu_stub),)),
@@ -712,6 +854,8 @@ OPTIONS = (
            (Hook(FAST_MOVEMENT_SITE, FAST_MOVEMENT_STOCK, _fast_movement_stub),)),
     Option('all_stars', 'All star players / all MVPs (cheat)', (Hook(STARS_SITE, STARS_STOCK, _all_stars_stub),)),
     Option('all_items', 'Unlock all items (cheat)', (Hook(ITEMS_SITE, ITEMS_STOCK, _all_items_stub),)),
+    Option('daisy_night_tables', 'Daisy Cruiser night: the day version\'s breakable tables too (needs the tables in '
+           'the night object archive of dt_na.dat)', (), patches=DAISY_PATCHES + DAISY_ROLL_PATCHES),
 ) + tuple(_close_play_option(p) for p in CLOSE_PLAY_LEVELS) \
   + tuple(_mercy_rule_option(r) for r in MERCY_RULE_LEVELS) \
   + tuple(_player_heap_option(kb) for kb in PLAYER_HEAP_LEVELS_KB) \

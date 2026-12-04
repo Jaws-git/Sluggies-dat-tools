@@ -110,10 +110,24 @@ def _find_new_materials(obj, json_submesh, submesh_index=None):
     return new_materials
 
 
+def _material_uses_nodes(material):
+    """Whether *material* draws with its node tree. Blender 5.0+ always does and
+    deprecates ``Material.use_nodes`` (removal planned for 6.0), so the flag is
+    read only on 4.x. Outside Blender (unit tests, stub bpy) the fake's flag decides."""
+    try:
+        import bpy
+        version = bpy.app.version
+    except (ImportError, AttributeError):
+        return getattr(material, "use_nodes", True)
+    if version >= (5, 0, 0):
+        return True
+    return getattr(material, "use_nodes", False)
+
+
 def _connected_image_texture_nodes(material):
     """Return image nodes reachable from the active Material Output surface."""
     node_tree = getattr(material, "node_tree", None)
-    if not getattr(material, "use_nodes", False) or node_tree is None:
+    if node_tree is None or not _material_uses_nodes(material):
         return []
 
     output_nodes = [
