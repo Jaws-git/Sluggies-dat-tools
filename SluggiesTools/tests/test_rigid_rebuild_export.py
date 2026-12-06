@@ -256,6 +256,20 @@ class RouteFacesTests(unittest.TestCase):
         self.assertEqual(len(routing.warnings), 1)
         self.assertIn('slots 0 and 2 both draw surface sm1_ds5', routing.warnings[0])
 
+    def test_materialless_face_keeps_its_imported_surface(self):
+        # An untextured donor surface gets no material on import (the Miis' Bip01 mesh).
+        donor = _donor(face_surfaces=['sm2_ds5'] * 4, drawable={'sm2_ds5': 5})
+        for slots in ([], [None]):
+            routing = rre.route_faces('Bip01', donor, _tris(4), [0, 0, 0, 0], slots, False)
+            self.assertEqual((routing.table, routing.indices, routing.changed), (['sm2_ds5'], [0] * 4, False))
+        # Not with a changed topology, not when a slot holds that surface, not for a material without metadata.
+        with self.assertRaisesRegex(ValueError, 'an empty material slot'):
+            rre.route_faces('Bip01', donor, _tris(4), [0, 0, 0, 0], [], True)
+        with self.assertRaisesRegex(ValueError, 'an empty material slot'):
+            rre.route_faces('Bip01', donor, _tris(4), [0, 0, 1, 1], [rre.SlotSurface('m', 'sm2_ds5'), None], False)
+        with self.assertRaisesRegex(ValueError, 'no Sluggies SurfaceId'):
+            rre.route_faces('Bip01', donor, _tris(4), [0, 0, 0, 0], [rre.SlotSurface('plain', None)], False)
+
     def test_slot_hygiene_errors(self):
         with self.assertRaisesRegex(ValueError, r'an empty material slot \(1 face'):
             rre.route_faces('cap', self.donor, _tris(4), [0, 0, 1, 2], self.slots + [None], False)

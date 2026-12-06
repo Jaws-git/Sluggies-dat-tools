@@ -51,11 +51,24 @@ offset[i], i = 1..N:  region i's triangles, as a list of blocks:
         <tr><td>3</td><td>Walls and stands beyond the fence, up to 24-36 high, mixed facing</td><td>Most stadiums</td></tr>
         <tr><td>4</td><td>Vertical at the foul-pole corners (foul poles)</td><td>Mario Stadium, Yoshi Park, Wario City</td></tr>
         <tr><td>5</td><td>Vertical wall pieces 4-8 high; the fence kind used instead of 2</td><td>Peach Ice Garden, Wario City, Luigi's Mansion and others</td></tr>
-        <tr><td>0xC</td><td>Low sloped ground near the fence</td><td>DK Jungle only</td></tr>
-        <tr><td>0xD</td><td>Flat ground at a radius of about 106 (the deck beyond the fence?)</td><td>Daisy Cruiser only</td></tr>
+        <tr><td>7</td><td>19 triangles; no name. Counted as solid by the segment test below, in neither the ground nor the fence class. Untested</td><td>Bowser Castle only (collision file 4)</td></tr>
+        <tr><td>0xC</td><td>Low sloped ground near the fence; the code puts it in the ground class with 1 and 6</td><td>DK Jungle only</td></tr>
+        <tr><td>0xD</td><td>Flat ground at a radius of about 106, beyond the fence. A batted ball that touched an added type-0xD object in fair territory gave a <strong>Ground Rule Double</strong> (Dolphin, 2026-12-05). The code puts it in one class with type 3</td><td>Daisy Cruiser only</td></tr>
         <tr><td><strong>bit 0x80</strong></td><td><strong>Foul territory:</strong> set on every triangle whose centroid is outside the foul lines and on none inside</td><td>Every stadium</td></tr>
     </table>
-    <p>One ball check (<code>fn_8011688C</code>) treats types 2, 3, 5, 7, 8 and 0xD alike (solid: the ball stops or bounces). Other checks look at 0xD, 0xB and the range 0x20-0x36, which no stadium file contains. The per-type physics (bounce, sound) are not traced. <strong>The surface type decides home runs, not only the fence distance table</strong>: an added type-3 wall across Mario Stadium's outfield at half the fence distance turned every ball that hit it into a home run, while the same wall as type 2 sent balls back into play like the fence (Dolphin, 2026-10-18). Types 4, 5, 6, 0xC, 0xD and the foul bit on added triangles are untested.</p>
+    <p><strong>The surface type decides home runs, not only the fence distance table</strong>: an added type-3 wall across Mario Stadium's outfield at half the fence distance turned every ball that hit it into a home run, while the same wall as type 2 sent balls back into play like the fence (Dolphin, 2026-10-18). <strong>This does not hold on Daisy Cruiser</strong>, the only stadium whose own collision has no type 3: an added type-3 object in its fair outfield only bounced the ball, with no home run; the same triangles as type 0xD gave a Ground Rule Double (Dolphin, 2026-12-05). No surface that gives a home run on Daisy Cruiser is known. Whether 0xD means Ground Rule Double in other stadiums is untested.</p>
+    <h3 id="type-classes">Type classes in the code</h3>
+    <p>The callers do not handle each type on its own; they ask a few shared predicates (main.dol disassembly, 2026-12-05; the class names are ours and the classes are not tested in game beyond the results above):</p>
+    <table>
+        <tr><th>Predicate</th><th>Types it accepts</th><th>Reading</th></tr>
+        <tr><td><code>fn_80182480</code> (17 call sites)</td><td>1, 6, 9, 0xA, 0xC, 0x20-0x29 except 0x26</td><td>Ground</td></tr>
+        <tr><td><code>fn_80182524</code> (10 call sites)</td><td>2, 5, 0xB, 0x30-0x36</td><td>Fence or wall</td></tr>
+        <tr><td><code>fn_80182598</code> (4 call sites, in <code>fn_800B0548</code>, <code>fn_800B729C</code>, <code>fn_804581BC</code>)</td><td>3, 0xD, 0x26</td><td>Ball left the field (home run, Ground Rule Double); the callers tell them apart</td></tr>
+        <tr><td><code>fn_80182388</code> (segment test between two points)</td><td>2-5, 7, 8, 0xB, 0xD, 0x30-0x36</td><td>Solid</td></tr>
+    </table>
+    <p>One ball check (<code>fn_8011688C</code>) also treats 2, 3, 5, 7, 8 and 0xD alike (solid: the ball stops or bounces). Two functions (<code>fn_80182230</code>, <code>fn_804CEF6C</code>) treat an attribute of exactly 0x40 like the foul bit.</p>
+    <p><strong>Types no stadium file contains (8, 9, 0xA, 0xB, 0x20-0x36, 0x40)</strong> only join classes that the stadium types already have, so they need no investigation of their own for exhibition stadiums. The query has two sources only: the stadium collision file and, for Toy Field, its tile query, which is asked first (see Special cases); Toy Field code (<code>fn_804CF05C</code>) maps 0x20-0x29 to its ten tile kinds. Types 8 and 0xB are most likely surfaces outside exhibition play (challenge or minigame fields, whose collision files use this format and were not surveyed, or Toy Field); where they come from was not traced.</p>
+    <p>The per-type physics (bounce, sound) are not traced. Types 4, 5, 6, 7, 0xC and the foul bit on added triangles are untested.</p>
     <p><strong>Added regions work, and one-sidedness holds in game</strong> (Dolphin, 2026-10-18): a ball hitting the front of the added type-2 wall bounced back, balls passed through its back, and high fly balls went over it. Whether fielders or runners test against the collision file was not visible (fielders showed no reaction; they track the ball).</p>
 
     <h2 id="special-cases">Special cases</h2>

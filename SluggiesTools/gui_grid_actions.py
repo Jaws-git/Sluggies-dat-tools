@@ -12,8 +12,8 @@ import dearpygui.dearpygui as dpg
 
 import gui_grid
 from gui_grid_layout import (
-    ANIM_DIR_SETTING, FONT_REL, GLB_DIR_SETTING, IMAGE_DIR_SETTING, PACKAGE_DIR_SETTING, SLGMODEL_DIR_SETTING,
-    SLUGGIE_DIR_SETTING, _COPIED, _OK, _WARN,
+    ANIM_DIR_SETTING, EQUIP_DIR_SETTING, FONT_REL, GLB_DIR_SETTING, IMAGE_DIR_SETTING, PACKAGE_DIR_SETTING,
+    SLGMODEL_DIR_SETTING, SLUGGIE_DIR_SETTING, SLUGGIE_LOW_DIR_SETTING, _COPIED, _OK, _WARN,
 )
 
 
@@ -26,13 +26,17 @@ class GridActionsMixin:
             return
         self.action = (cid, 'low' if low else None)
         self.set_busy(False)
-        self._pick_sluggie('Select a lowpoly (L_) .sluggie for this slot' if low else 'Select a .sluggie for this slot')
+        self._pick_sluggie('Select a lowpoly (L_) .sluggie for this slot' if low else 'Select a .sluggie for this slot',
+                           SLUGGIE_LOW_DIR_SETTING if low else SLUGGIE_DIR_SETTING)
 
-    def _pick_sluggie(self, title):
-        """Open the .sluggie picker in the folder the last pick came from (else the models folder)."""
+    def _pick_sluggie(self, title, remember):
+        """Open the .sluggie picker in the folder the last pick of its kind came from (GUI settings key
+        ``remember``: the High pick, the Low pick and each equipment tile keep their own). Before a kind's first
+        pick it starts where the last High pick came from, else in the models folder."""
         if not self.app.pick_files('grid_sluggie_dialog', title,
                                    [('Sluggie files', '*.sluggie'), ('Character files', '*.slgmodel')],
-                                   self._on_sluggie_paths, on_cancel=self._end_action, remember=SLUGGIE_DIR_SETTING):
+                                   self._on_sluggie_paths, on_cancel=self._end_action, remember=remember,
+                                   initial_dir=self.app.settings.get(SLUGGIE_DIR_SETTING)):
             self._end_action()
 
     def _on_sluggie_paths(self, paths):
@@ -132,7 +136,7 @@ class GridActionsMixin:
         self.action = (cid, 'equip', file)
         self.set_busy(False)
         label = gui_grid.EQUIP_LABELS[file].lower()
-        self._pick_sluggie(f'Select a {label} .sluggie for this slot')
+        self._pick_sluggie(f'Select a {label} .sluggie for this slot', EQUIP_DIR_SETTING.format(file=file))
 
     def _on_equip_reset(self, cid, file):
         """Reset on an equipment tile: drop its pending edit, or stage the return to the baseline."""

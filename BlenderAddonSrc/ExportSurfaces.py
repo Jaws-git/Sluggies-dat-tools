@@ -97,7 +97,9 @@ def _encode_face_surface_assignment(obj, display_states, surf_mat, use_compressi
         else:
             current_ds_idx.append(di)
 
-    if has_unresolved:
+    # A mesh without any material slot (an untextured donor mesh, the Miis'
+    # `Bip01`) has nothing to resolve: its faces keep their assignment silently.
+    if has_unresolved and len(obj.material_slots):
         warnings.append(
             f"{obj.name}: some faces have materials without a valid donor SurfaceId; "
             f"those faces keep their original draw-state assignment."

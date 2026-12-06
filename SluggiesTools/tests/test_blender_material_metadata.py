@@ -23,6 +23,7 @@ import FieldCodec  # noqa: E402  (bpy-free; the exec'd add-on helpers use it)
 import TextureSlotsCore  # noqa: E402  (bpy-free, likewise)
 import ModelCheckCore  # noqa: E402  (bpy-free, likewise)
 import TextureConvert  # noqa: E402  (bpy-free, likewise)
+import CustomSubmeshExport  # noqa: E402  (bpy-free, likewise)
 
 
 def _load_helper(path, name):
@@ -85,7 +86,7 @@ def _load_texture_helpers():
     namespace = {
         'json': __import__('json'), 'os': os, 'FieldCodec': FieldCodec,
         'TextureSlotsCore': TextureSlotsCore, 'ModelCheckCore': ModelCheckCore,
-        'TextureConvert': TextureConvert,
+        'TextureConvert': TextureConvert, 'CustomSubmeshExport': CustomSubmeshExport,
     }
     exec(compile(module, str(EXPORTER_PATH), 'exec'), namespace)
     return namespace
@@ -847,8 +848,18 @@ class CustomSubmeshTextureTests(unittest.TestCase):
         model = {'Submeshes': [{'DisplayStates': [
             {'DisplayStateId': 1, 'ShaderMode': self._mode(1, 2)},
         ]}]}
-        with self.assertRaisesRegex(ValueError, "submesh 0 has no layer-0 texture"):
+        with self.assertRaisesRegex(ValueError, "no submesh with a layer-0 texture"):
             self.template_texture_index(model, 'builtin:rigid_spec_v1')
+
+    def test_builtin_falls_back_to_first_textured_submesh(self):
+        # The Miis' submesh 0 (`Bip01`) binds no texture at all.
+        model = {'Submeshes': [
+            {'DisplayStates': [{'DisplayStateId': 4, 'ShaderMode': 'fffffff4'}]},
+            {'DisplayStates': [{'DisplayStateId': 1, 'ShaderMode': self._mode(1, 3)}]},
+            {'DisplayStates': [{'DisplayStateId': 1, 'ShaderMode': self._mode(0, 6)}]},
+            {'DisplayStates': [{'DisplayStateId': 1, 'ShaderMode': self._mode(0, 2)}]},
+        ]}
+        self.assertEqual(self.template_texture_index(model, 'builtin:rigid_spec_v1'), 6)
 
     def test_unrecognized_template_source_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'Unrecognized TemplateSource'):

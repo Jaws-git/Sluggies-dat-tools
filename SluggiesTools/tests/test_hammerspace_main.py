@@ -3443,6 +3443,18 @@ class CustomSubmeshTemplateRecordsTests(unittest.TestCase):
         type4 = next(r for r in records if r[0] == 4)
         self.assertEqual(type4[2], 'fffffff0')  # only layer 0 is bound on submesh 0 here
 
+    def test_builtin_records_fall_back_to_first_textured_submesh(self):
+        # The Miis' submesh 0 (`Bip01`) binds no texture: the next textured submesh is the host.
+        model = {'Submeshes': [
+            {'DisplayStates': [{'DisplayStateId': 4, 'ShaderMode': 'fffffff4'}]},
+            {'DisplayStates': [{'DisplayStateId': 1, 'ShaderMode': '11110005'},
+                               {'DisplayStateId': 1, 'ShaderMode': '11002003'}]},
+        ]}
+        records = main._custom_submesh_builtin_records(model, 'rigid_spec_v1')
+        layers = dict(main._custom_submesh_texture_layer(r[2]) for r in records if r[0] == 1)
+        self.assertEqual(layers, {0: 5, 1: 3})
+        self.assertEqual(main._custom_submesh_builtin_layer_count(model, 'rigid_spec_v1'), 2)
+
     def test_one_layer_builtin_keeps_type4_fffffff0_on_a_two_layer_host(self):
         """Type 4 follows the template's own layer count, so the
         1-layer `Shdw` form stays 1-layer even where `Spec` binds two."""

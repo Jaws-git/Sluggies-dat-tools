@@ -817,6 +817,13 @@ class AttributePlanTests(unittest.TestCase):
         self.assertEqual(cse.attribute_plan(self._model(without), 'builtin:rigid_spec_v1').uv_channels, 1)
         self.assertEqual(cse.attribute_plan(self._model(with_layer1), 'builtin:rigid_spec_v1').uv_channels, 2)
 
+    def test_builtin_uv_count_follows_first_textured_submesh_when_submesh0_has_none(self):
+        untextured = [{'DisplayStateId': 4, 'ShaderMode': 'fffffff4'}]
+        textured = [{'DisplayStateId': 1, 'ShaderMode': '11110000'}, {'DisplayStateId': 1, 'ShaderMode': '11002003'}]
+        self.assertEqual(cse.builtin_host_states(self._model(untextured, textured)), textured)
+        self.assertEqual(cse.attribute_plan(self._model(untextured, textured), 'builtin:rigid_spec_v1').uv_channels, 2)
+        self.assertEqual(cse.builtin_host_states(self._model(untextured)), untextured)
+
     def test_stadium_builtins_export_one_uv_and_no_normals(self):
         states = [{'DisplayStateId': 1, 'ShaderMode': '11110000'},
                   {'DisplayStateId': 1, 'ShaderMode': '11002004'}]

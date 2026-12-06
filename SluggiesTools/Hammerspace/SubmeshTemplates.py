@@ -388,13 +388,29 @@ def _custom_submesh_derived_records(submesh0_states: list, surface_id: str) -> l
     return records
 
 
+def _custom_submesh_builtin_host_states(model: dict) -> list:
+    """The display states a `builtin:` template takes its textures from:
+    submesh 0's, or, when submesh 0 binds no layer-0 texture (the Miis'
+    untextured `Bip01` mesh), those of the first submesh that does. The
+    add-on resolves the same list (CustomSubmeshExport.builtin_host_states)."""
+    submeshes = model.get('Submeshes') or []
+    for submesh in submeshes:
+        states = (submesh or {}).get('DisplayStates') or []
+        if any(
+            int(state.get('DisplayStateId', -1)) == 1
+            and _custom_submesh_texture_layer(state['ShaderMode'])[0] == 0
+            for state in states
+        ):
+            return states
+    return ((submeshes[0] or {}).get('DisplayStates') if submeshes else None) or []
+
+
 def _custom_submesh_builtin_records(model: dict, name: str) -> list[list]:
     """`builtin:` template source: bind the stored canonical rigid list to
-    the host model's own submesh-0 textures."""
+    the host model's own textures (_custom_submesh_builtin_host_states)."""
     template = _CUSTOM_SUBMESH_BUILTIN_TEMPLATES[name]
-    submesh0 = (model.get('Submeshes') or [None])[0] or {}
     bindings: dict[int, int] = {}
-    for state in submesh0.get('DisplayStates') or []:
+    for state in _custom_submesh_builtin_host_states(model):
         if int(state.get('DisplayStateId', -1)) == 1:
             layer, texture_index = _custom_submesh_texture_layer(state['ShaderMode'])
             bindings.setdefault(layer, texture_index)
@@ -422,15 +438,15 @@ def _custom_submesh_builtin_records(model: dict, name: str) -> list[list]:
 def _custom_submesh_builtin_layer_count(model: dict, name: str) -> int:
     """Texture layers built-in *name* actually binds on *model*.
 
-    That is its captured layer count capped by host submesh 0's own bindings,
+    That is its captured layer count capped by the host's own bindings
+    (_custom_submesh_builtin_host_states),
     which is exactly the number of T1 records _custom_submesh_builtin_records
     emits -- and therefore what Type 4 declares and what the custom submesh's
     UV channel count has to match.
     """
-    submesh0 = (model.get('Submeshes') or [None])[0] or {}
     bindings = {
         _custom_submesh_texture_layer(state['ShaderMode'])[0]
-        for state in submesh0.get('DisplayStates') or []
+        for state in _custom_submesh_builtin_host_states(model)
         if int(state.get('DisplayStateId', -1)) == 1
     }
     return sum(

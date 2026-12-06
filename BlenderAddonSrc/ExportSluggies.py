@@ -231,7 +231,7 @@ class SLUGGIES_OT_export(bpy.types.Operator, ExportHelper):
             "Game keeps only exported meshes; unselected originals are removed (body and "
             "stadium meshes stay). Armature only = all visible. Off: unselected keep their state"
         ),
-        default=True,
+        default=False,
     )
     use_custom_normals: BoolProperty(  # type: ignore[valid-type]
         name="Overwrite Normals",

@@ -738,6 +738,10 @@ def route_faces(
     - A face on an empty slot, on a material without surface metadata, or on
       another submesh's surface cancels the export (names object, material
       and face count).
+    - Except: with an unchanged topology, a face without any material keeps
+      its imported surface when no slot holds that surface. That is a surface
+      the importer makes no material for (untextured: the Miis' `Bip01`
+      mesh), so the face cannot have been moved off it.
     - Two slots holding the same surface merge, with a warning.
     - ``changed`` compares against the imported surface of the triangle's
       polygon when the topology is unchanged; with a changed topology the
@@ -790,6 +794,11 @@ def route_faces(
     for tri in triangles:
         slot_index = polygon_slots[tri.polygon_index] if tri.polygon_index < len(polygon_slots) else -1
         key = slot_keys[slot_index] if 0 <= slot_index < len(slot_keys) else None
+        if (key is None and not topology_changed and tri.polygon_index < len(donor.face_surfaces)
+                and (not 0 <= slot_index < len(slots) or slots[slot_index] is None)):
+            imported = donor.face_surfaces[tri.polygon_index]
+            if imported in donor.drawable_surfaces and imported not in seen:
+                key = imported
         if key is None:
             problem_faces[slot_index] = problem_faces.get(slot_index, 0) + 1
             continue

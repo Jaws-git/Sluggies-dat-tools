@@ -12,6 +12,7 @@ from . import FieldCodec
 from . import TextureConvert
 from . import TextureSlotsCore
 from . import ModelCheckCore
+from . import CustomSubmeshExport
 from .ExportInplaceMesh import (
     _to_bytes,
 )
@@ -351,7 +352,9 @@ def _custom_submesh_template_texture_index(model, template_source):
       surface.
     - `builtin:<name>`: the host model's own submesh 0, first layer-0
       texture encountered (builtin templates are model-independent and
-      always rebind to the host's own submesh-0 texture).
+      always rebind to the host's own texture); when submesh 0 binds none
+      (the Miis' `Bip01` mesh), the first submesh that does
+      (CustomSubmeshExport.builtin_host_states).
     """
     submeshes = model.get('Submeshes') or []
     submesh0_states = (submeshes[0].get('DisplayStates') if submeshes else None) or []
@@ -395,13 +398,13 @@ def _custom_submesh_template_texture_index(model, template_source):
         raise ValueError(f"Derived surface '{surface_id}' not found in submesh 0")
 
     if template_source.startswith('builtin:'):
-        for state in submesh0_states:
+        for state in CustomSubmeshExport.builtin_host_states(model):
             if int(state.get('DisplayStateId', -1)) != 1:
                 continue
             layer, texture_index = _custom_submesh_texture_layer(state['ShaderMode'])
             if layer == 0:
                 return texture_index
-        raise ValueError("Host model's submesh 0 has no layer-0 texture")
+        raise ValueError("Host model has no submesh with a layer-0 texture")
 
     raise ValueError(f"Unrecognized TemplateSource: {template_source!r}")
 

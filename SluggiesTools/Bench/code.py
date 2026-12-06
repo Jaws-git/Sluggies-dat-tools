@@ -18,12 +18,12 @@ itself; the two draw entries (``draw_base`` / ``draw_kao``) sit in the vtable co
 try:
     from ..Dol.ppc import Asm
     from . import hooks as H
-    from .layout import (BENCH_CELL, BENCH_FRAME, DH_FROM, DH_LEFT, DH_OFF, DH_UP, ENTRY, LEFT_COLUMN, PRE_BENCH,
+    from .layout import (BENCH_CELL, BENCH_FRAME, DH_FROM, DH_LEFT, DH_OFF, DH_UP, ENTRY, PRE_BENCH,
                          PRE_FIELD, RECORD, REC_STRIDE, Layout)
 except ImportError:
     from Dol.ppc import Asm
     from Bench import hooks as H
-    from Bench.layout import (BENCH_CELL, BENCH_FRAME, DH_FROM, DH_LEFT, DH_OFF, DH_UP, ENTRY, LEFT_COLUMN,
+    from Bench.layout import (BENCH_CELL, BENCH_FRAME, DH_FROM, DH_LEFT, DH_OFF, DH_UP, ENTRY,
                               PRE_BENCH, PRE_FIELD, RECORD, REC_STRIDE, Layout)
 
 __all__ = ['A', 'code', 'BENCH_FRAME']

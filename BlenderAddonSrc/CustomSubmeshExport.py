@@ -467,6 +467,22 @@ def _type1_layer(shader_mode):
     return (int(shader_mode, 16) >> 13) & 7
 
 
+def builtin_host_states(model):
+    """The display states a `builtin:` template takes its textures from:
+    submesh 0's, or, when submesh 0 binds no layer-0 texture (the Miis'
+    untextured `Bip01` mesh), those of the first submesh that does. Mirrors
+    SubmeshTemplates._custom_submesh_builtin_host_states."""
+    submeshes = model.get('Submeshes') or []
+    for submesh in submeshes:
+        states = (submesh or {}).get('DisplayStates') or []
+        if any(
+            int(s.get('DisplayStateId', -1)) == 1 and _type1_layer(s['ShaderMode']) == 0
+            for s in states
+        ):
+            return states
+    return ((submeshes[0] or {}).get('DisplayStates') if submeshes else None) or []
+
+
 def _rigid_attribute_plan(model, surface_id, template_source):
     for submesh in model.get('Submeshes') or []:
         if int((submesh.get('VertexBuffer') or {}).get('VertexBufferCompCount', 0)) != 3:
@@ -515,8 +531,8 @@ def attribute_plan(model, template_source):
       widths included.
     - `derived:` uses two UV channels when a layer-1 (specular) texture is
       bound at or before the submesh-0 surface, else one.
-    - `builtin:` uses two UV channels when submesh 0 binds a layer-1 texture
-      anywhere, capped by the template's own layer count -- the 1-layer
+    - `builtin:` uses two UV channels when its host submesh (submesh 0, see
+      builtin_host_states) binds a layer-1 texture anywhere, capped by the template's own layer count -- the 1-layer
       `Shdw` built-in exports one channel whatever the host binds, matching
       SubmeshTemplates._custom_submesh_builtin_records.
 
@@ -536,6 +552,8 @@ def attribute_plan(model, template_source):
         if index is None:
             raise ValueError(f'{template_source}: surface not found on submesh 0')
         states = states[:index + 1]
+    else:
+        states = builtin_host_states(model)
     has_layer1 = any(
         int(s.get('DisplayStateId', -1)) == 1 and _type1_layer(s['ShaderMode']) == 1
         for s in states
