@@ -171,6 +171,7 @@ class _ProcessJob:
 
     _PROCESS_SET_QUOTA = 0x0100
     _PROCESS_TERMINATE = 0x0001
+    _JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION = 1
     _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
     _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 
@@ -237,6 +238,34 @@ class _ProcessJob:
 
     def terminate(self):
         return bool(self.handle) and bool(self.kernel32.TerminateJobObject(self.handle, 1))
+
+    def wait_empty(self, timeout):
+        """Wait up to ``timeout`` s until no process of the job runs; True when none does. ``TerminateJobObject``
+        only starts ending them: a child can still hold its files (and its working directory) for a moment."""
+        import ctypes
+        from ctypes import wintypes
+
+        class _Accounting(ctypes.Structure):
+            _fields_ = [('TotalUserTime', ctypes.c_int64), ('TotalKernelTime', ctypes.c_int64),
+                        ('ThisPeriodTotalUserTime', ctypes.c_int64), ('ThisPeriodTotalKernelTime', ctypes.c_int64),
+                        ('TotalPageFaultCount', wintypes.DWORD), ('TotalProcesses', wintypes.DWORD),
+                        ('ActiveProcesses', wintypes.DWORD), ('TotalTerminatedProcesses', wintypes.DWORD)]
+
+        if not self.handle:
+            return False
+        query = self.kernel32.QueryInformationJobObject
+        query.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p)
+        info = _Accounting()
+        deadline = time.monotonic() + timeout
+        while True:
+            if not query(self.handle, self._JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION, ctypes.byref(info),
+                         ctypes.sizeof(info), None):
+                return False
+            if info.ActiveProcesses == 0:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.02)
 
     def close(self):
         if self.handle:

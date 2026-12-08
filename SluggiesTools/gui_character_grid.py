@@ -392,6 +392,10 @@ class CharacterGridTab(OptionsTabsMixin, GridTexturesMixin, GridDialogsMixin, Gr
             finally:
                 self.reader = None
                 if job is not None:
+                    # strays end on close anyway (kill-on-close); ending them first lets the result wait until
+                    # none still holds a file in the game folder
+                    job.terminate()
+                    job.wait_empty(5)
                     job.close()
             self.app.output_queue.put(('grid_state', code, output))
         threading.Thread(target=work, daemon=True).start()
