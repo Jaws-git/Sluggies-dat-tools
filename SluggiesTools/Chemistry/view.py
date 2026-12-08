@@ -254,7 +254,8 @@ def partners(snap: Snapshot, drafts: dict, cid: int) -> dict:
 
 
 def tooltip(snap: Snapshot, drafts: dict, a: int, b: int) -> str:
-    """``unedited: bad / game: good / pending: neutral / edited, not staged: good`` (only the layers that differ)."""
+    """``unedited: bad / game: good / pending: neutral / changed, being staged: good`` (only the layers that
+    differ)."""
     pair = key(a, b)
 
     def text(both):
@@ -270,15 +271,39 @@ def tooltip(snap: Snapshot, drafts: dict, a: int, b: int) -> str:
     if base(snap, pair) != now:
         parts.append(f'pending: {text(base(snap, pair))}')
     if pair in drafts:
-        parts.append(f'edited, not staged: {read.value_name(drafts[pair])}')
+        parts.append(f'changed, being staged: {read.value_name(drafts[pair])}')
     return '  /  '.join(parts)
 
 
 # -- staging -----------------------------------------------------------------------------------------------------------
 
+def merged_pairs(snap: Snapshot, drafts: dict, earlier=()) -> dict:
+    """``{(a, b): value}`` of the tab's one pending item: the drafts, plus every pair of the ``earlier`` chemistry
+    files (the tab's items in the pending list, which this one replaces at the end of the list) with the value the
+    tab shows now, so moving them to the end changes no result. An earlier pair that shows one-way now (a later
+    Stat Editor item set one direction) is left out: no two-way value keeps it. An unreadable earlier file is
+    skipped."""
+    out = {}
+    for path in earlier:
+        try:
+            with open(path, encoding='utf-8') as f:
+                pairs = apply.chemistry_pairs(json.load(f), os.path.basename(path))
+        except (apply.EditFileError, OSError, ValueError):
+            continue
+        for pair in pairs:
+            pair = key(*pair)
+            if pair not in snap.current:
+                continue
+            both = shown(snap, drafts, pair)
+            if both[0] == both[1]:
+                out[pair] = both[0]
+    out.update(drafts)
+    return out
+
+
 def write_item(folder: str, drafts: dict) -> str:
-    """Write ``drafts`` as a new ``sluggies-chemistry`` file into ``folder`` (never into an earlier one: every Stage
-    is its own item, at its own place in the staging order); its path."""
+    """Write ``drafts`` (``{(a, b): value}``) as a new ``sluggies-chemistry`` file into ``folder`` (never into an
+    earlier one: the earlier item may still be pending while the new one is checked); its path."""
     os.makedirs(folder, exist_ok=True)
     n = 1
     while os.path.exists(os.path.join(folder, f'{ITEM_STEM}_{n}.json')):

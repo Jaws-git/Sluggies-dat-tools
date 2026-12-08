@@ -29,12 +29,16 @@ the game holds one-way (another tool wrote it) is shown in purple and listed, an
 
 **Export set...** writes the chemistry the tab shows (pending edits and changes included) as a chemistry set file;
 **Import set...** turns a set's pairs into changes of this tab (pairs of characters the roster does not have are
-skipped), to be staged like any other.
+skipped), staged like any other.
 
-A click sets a **draft** (yellow). **Stage** writes the drafts as a new chemistry file in ``_gui/chemistry`` and
-stages it like a grid edit (``CharacterGridTab.offer_chemistry``: a dialog only for warnings or a refusal), always
-as its own item at the end of the pending list, so staging order decides against the Stat Editor's edits.
-**Discard pending chemistry** drops this tab's pending items only. **Patch Game (N)** runs the grid's Patch Game.
+An edit is staged by itself (no Stage button): it is a **draft** (yellow) for a moment, then ``tick`` writes the
+drafts as a chemistry file in ``_gui/chemistry`` and stages it like a grid edit (``CharacterGridTab.offer_chemistry``:
+a dialog only for warnings or a refusal). It waits until the drafts have stood still for ``AUTO_STAGE_FRAMES`` and
+no pair is being drawn. Drafts whose staging was refused or cancelled stay drafts and are not offered again until
+something changes. The tab keeps one item in the pending list, at its end: a new one takes the earlier one's place
+and holds its pairs too, with the values shown now (``view.merged_pairs``), so the latest edit wins against the
+Stat Editor's. **Revert chemistry changes** drops this tab's pending item and its drafts (the Stat Editor's edits
+stay). **Patch Game (N)** runs the grid's Patch Game.
 Marks: draft yellow, pending orange, differs from the unedited roster blue (a line keeps its good / bad colour;
 the mark is its outline).
 
@@ -64,7 +68,7 @@ _ODD = (200, 130, 255, 255)                    # a one-way pair
 _GOOD = (80, 200, 110)
 _BAD = (230, 80, 80)
 MARK_COLORS = {view.DRAFT: _DRAFT, view.PENDING: _PENDING, view.CHANGED: _CHANGED, view.MISMATCH: _ODD}
-MARK_TEXT = {view.DRAFT: 'edited, not staged', view.PENDING: 'pending', view.CHANGED: 'differs from the unedited '
+MARK_TEXT = {view.DRAFT: 'changed, being staged', view.PENDING: 'pending', view.CHANGED: 'differs from the unedited '
              'roster', view.MISMATCH: 'one-way in the game'}
 LOCK_TEXT = 'A roster pack load is pending: press "Patch Game" (or Discard it) first.'
 LAYOUT_FILE = 'layout.json'
@@ -75,6 +79,8 @@ PANEL_W = 400
 PATCH_W = 170
 OVERVIEW, FOCUS, MATRIX = 'overview', 'focus', 'matrix'
 CELL = 24                                      # a matrix cell, in world pixels
+AUTO_STAGE_FRAMES = 30                         # frames the changes stand still before they are staged
+AUTO_STAGE_EVERY = 10                          # frames between two looks at the changes
 SETS_DIR_REL = os.path.join('_gui', 'Chemistry_Sets')          # where Export / Import set... start
 SETS_DIR_SETTING = 'chemistry_last_dir'
 COPY_HINT = 'Copy from...'
@@ -139,6 +145,9 @@ class ChemistryTab:
         self._panel = None                    # what the panel was built from
         self._zoom_drawn = None
         self._in_flight = set()               # staged files whose staging check runs (never pruned)
+        self._seen = None                     # the drafts' signature at the last look, and the frame it was new
+        self._seen_at = 0
+        self._tried = None                    # the signature of the drafts last offered for staging
         self.grid.on_state_read.append(self.refresh)
         self.grid.on_pending_changed.append(self.refresh)
 
@@ -149,16 +158,13 @@ class ChemistryTab:
         with dpg.tab(label='Chemistry', tag='chemistry_tab'):
             dpg.add_text('Character chemistry as the game holds it: green lines are good chemistry, red lines bad. '
                          'Click a character, then set its chemistry with the buttons on the right. Changes are '
-                         'staged; "Patch Game" writes every pending edit.', wrap=1100)
+                         'staged by themselves; "Patch Game" writes every pending edit.', wrap=1100)
             with dpg.group(horizontal=True):
                 dpg.add_button(label='Patch Game', tag='chem_patch', width=PATCH_W, callback=lambda: self._on_patch())
                 dpg.bind_item_theme('chem_patch', 'primary_theme')
                 dpg.add_spacer(width=12)
-                dpg.add_button(label='Stage', tag='chem_stage', width=110, callback=lambda: self._on_stage())
-                dpg.bind_item_theme('chem_stage', 'primary_theme')
-                dpg.add_button(label='Revert changes', tag='chem_revert', callback=lambda: self._on_revert())
-                dpg.add_button(label='Discard pending chemistry', tag='chem_discard',
-                               callback=lambda: self._on_discard())
+                dpg.add_button(label='Revert chemistry changes', tag='chem_revert',
+                               callback=lambda: self._on_revert())
                 dpg.add_spacer(width=12)
                 dpg.add_button(label='Re-arrange', tag='chem_arrange', callback=lambda: self._on_arrange())
                 dpg.add_spacer(width=12)
@@ -167,12 +173,10 @@ class ChemistryTab:
                 dpg.add_spacer(width=12)
                 dpg.add_checkbox(label=gui_grid.DEPLOY_LABEL, tag='chem_deploy', source='grid_deploy',
                                  callback=lambda _sender, value: self.grid._on_deploy_toggle(value))
-            with dpg.tooltip('chem_stage'):
-                dpg.add_text('Stage the changed pairs as one new pending edit. Edits are applied in the order they '
-                             'were staged: where the Stat Editor and this tab set the same pair, the later one wins.',
-                             wrap=380)
-            with dpg.tooltip('chem_discard'):
-                dpg.add_text('Drop the pending chemistry edits of this tab (the Stat Editor\'s stay).', wrap=360)
+            with dpg.tooltip('chem_revert'):
+                dpg.add_text('Drop every chemistry change of this tab that "Patch Game" has not written yet (the '
+                             'Stat Editor\'s edits stay). Changes are staged by themselves; where the Stat Editor and '
+                             'this tab set the same pair, the later edit wins.', wrap=380)
             with dpg.tooltip('chem_arrange'):
                 dpg.add_text('Compute every position again from the chemistry the game holds. Positions are kept '
                              'otherwise: an edit never moves a character.', wrap=360)
@@ -183,8 +187,8 @@ class ChemistryTab:
                 dpg.add_text('Save the chemistry as shown here (pending edits and changes included) as a chemistry '
                              'set file, every pair of the roster.', wrap=380)
             with dpg.tooltip('chem_import'):
-                dpg.add_text('Load a chemistry set file: its pairs become changes of this tab (yellow), which Stage '
-                             'then stages. Pairs of characters this roster does not have are skipped.', wrap=380)
+                dpg.add_text('Load a chemistry set file: its pairs become changes of this tab, staged by '
+                             'themselves. Pairs of characters this roster does not have are skipped.', wrap=380)
             with dpg.group(horizontal=True):
                 dpg.add_button(label='Overview', tag='chem_mode_overview', width=100,
                                callback=lambda: self._set_mode(OVERVIEW))
@@ -944,8 +948,8 @@ class ChemistryTab:
 
     def _bulk(self, changed, what):
         """After a bulk edit of the selected character: redraw, say what happened."""
-        self.app.log_line(f'[chemistry] {what}: {changed} pair{"s" if changed != 1 else ""} changed'
-                          + (' (not staged yet: press Stage).' if changed else '.'), _DRAFT if changed else _DIM)
+        self.app.log_line(f'[chemistry] {what}: {changed} pair{"s" if changed != 1 else ""} changed.',
+                          _DRAFT if changed else _DIM)
         self._redraw()
 
     def _on_copy_from(self, label):
@@ -1017,9 +1021,8 @@ class ChemistryTab:
         name = os.path.basename(path)
         self.app.log_line(f'[chemistry] {name}: {changed} pair{"s" if changed != 1 else ""} differ from what is '
                           'shown' + (f'; {skipped} skipped (characters this roster does not have)' if skipped else '')
-                          + ('. Press Stage to stage them.' if changed else '.'), _DRAFT if changed else _DIM)
-        self.app.toast.ok(f'{name}: {changed} changed pair{"s" if changed != 1 else ""}'
-                          + (', press Stage' if changed else ''))
+                          + '.', _DRAFT if changed else _DIM)
+        self.app.toast.ok(f'{name}: {changed} changed pair{"s" if changed != 1 else ""}')
         self._redraw()
 
     def _on_set(self, other, new):
@@ -1042,12 +1045,32 @@ class ChemistryTab:
             return 'A command or dialog is open.'
         return None
 
-    def _on_stage(self):
+    def _signature(self):
+        """What the drafts are now (None without any): staging waits until it stands still."""
+        return hash(frozenset(self.drafts.items())) if self.drafts else None
+
+    def _auto_stage(self):
+        """Stage the drafts once they stand still (module docstring)."""
+        frame = dpg.get_frame_count()
+        if frame % AUTO_STAGE_EVERY:
+            return
+        signature = self._signature()
+        if signature != self._seen:
+            self._seen, self._seen_at = signature, frame
+            return
+        if (signature is None or signature == self._tried or frame - self._seen_at < AUTO_STAGE_FRAMES
+                or self._blocked() or self.grid.confirm is not None or self._link is not None or self._in_flight):
+            return
+        self._tried = signature
+        self._stage()
+
+    def _stage(self):
         if not self.drafts or self._blocked():
             return
         staged_pairs = dict(self.drafts)
+        earlier = gui_grid.staged_chemistry_files(self.grid.pending)
         try:
-            path = view.write_item(self.staging_dir, staged_pairs)
+            path = view.write_item(self.staging_dir, view.merged_pairs(self.snap, self.drafts, earlier))
         except OSError as exc:
             self.app.log_line(f'[chemistry] could not write the staged changes: {exc}', _WARN)
             return
@@ -1070,17 +1093,19 @@ class ChemistryTab:
                 pass                         # a leftover file in the staging folder harms nothing
 
     def _on_revert(self):
-        if not self.drafts:
+        """Drop the tab's pending item and its drafts (changes whose staging was refused or cancelled, or has not
+        run yet)."""
+        staged = bool(gui_grid.staged_chemistry_files(self.grid.pending))
+        if self.app.busy or self.grid.action is not None or not (staged or self.drafts):
             return
         self.drafts.clear()
-        self._redraw()
-
-    def _on_discard(self):
-        if self.app.busy or self.grid.action is not None or not gui_grid.staged_chemistry_files(self.grid.pending):
-            return
-        self.grid.pending.discard_stat_items(chemistry=True)
-        self.grid._pending_changed()
-        self.app.log_line('[chemistry] the pending chemistry edits were discarded.', _DIM)
+        self._tried = None
+        self.app.log_line('[chemistry] the chemistry changes were reverted.', _DIM)
+        if staged:
+            self.grid.pending.discard_stat_items(chemistry=True)     # the Stat Editor's items stay
+            self.grid._pending_changed()                             # re-reads and redraws
+        else:
+            self._redraw()
 
     def _on_arrange(self):
         if not self.snap.usable:
@@ -1113,42 +1138,44 @@ class ChemistryTab:
                     self.cameras.pop(mode, None)
                 self._apply_camera()
         self._mouse()
+        self._auto_stage()
         pending = self.grid.pending
         files = tuple(gui_grid.staged_chemistry_files(pending))
         shown = (self._blocked(), self.app.busy, self.grid.action is not None, len(pending), files,
                  len(self.drafts), self.snap.readonly, self.snap.error, self.snap.source, self.grid._deploying(),
-                 self.mode, self.selected, tuple(self.snap.warnings), self.edit, self.canvas, self.snap.usable)
+                 self.mode, self.selected, tuple(self.snap.warnings), self.edit, self.canvas, self.snap.usable,
+                 self._tried is not None and self._tried == self._seen, bool(self._in_flight))
         if shown != self._shown:
             self._shown = shown
             self._apply(shown)
 
     def _apply(self, shown):
         (blocked, busy, acting, count, files, drafts, readonly, error, source, deploy, mode, selected,
-         warnings, _edit, _canvas, _usable) = shown
+         warnings, _edit, _canvas, _usable, stuck, staging) = shown
         free = not busy and not acting
         self._draw_overlay()
         dpg.set_value('chem_source', source)
+        pairs = f'{drafts} changed pair{"s" if drafts != 1 else ""}'
         if error:
             status, color = error, _ERROR
         elif self.grid.pending.pack is not None:
             status, color = LOCK_TEXT, _WARN
+        elif drafts and stuck and not staging:
+            status, color = (f'{pairs} could not be staged (refused or cancelled): change them, or press '
+                             '"Revert chemistry changes".', _WARN)
+        elif drafts:
+            status, color = (f'{pairs}: staging {"them" if drafts != 1 else "it"}...' if blocked is None or staging
+                             else f'{pairs} wait to be staged: {blocked}', _DRAFT)
         elif files:
-            status = (f'{len(files)} pending chemistry edit{"s" if len(files) != 1 else ""}: "Patch Game" writes '
-                      f'{"them" if len(files) != 1 else "it"}.')
+            status = 'Chemistry changes pending: "Patch Game" writes them.'
             if warnings:
                 status += ' ' + ' '.join(warnings[:3]) + (f' (+{len(warnings) - 3} more)' if len(warnings) > 3 else '')
             color = _PENDING
-        elif drafts:
-            status, color = (f'{drafts} changed pair{"s" if drafts != 1 else ""}, not staged yet: press Stage.',
-                             _DRAFT)
         else:
             status, color = 'No pending chemistry edits.', _DIM
         dpg.set_value('chem_status', status)
         dpg.configure_item('chem_status', color=color)
-        dpg.configure_item('chem_stage', label=f'Stage ({drafts})' if drafts else 'Stage',
-                           enabled=blocked is None and drafts > 0)
-        dpg.configure_item('chem_revert', enabled=drafts > 0)
-        dpg.configure_item('chem_discard', enabled=free and bool(files))
+        dpg.configure_item('chem_revert', enabled=free and bool(files or drafts))
         dpg.configure_item('chem_arrange', enabled=self.snap.usable)
         dpg.configure_item('chem_mode_focus', enabled=selected is not None)
         dpg.bind_item_theme('chem_mode_overview', 'chem_mode_theme' if mode == OVERVIEW else 0)
@@ -1160,7 +1187,8 @@ class ChemistryTab:
             dpg.configure_item(tag, enabled=self._editable())
         size = dpg.get_text_size(gui_grid.patch_label(count, True))
         dpg.configure_item('chem_patch', label=gui_grid.patch_label(count, deploy),
-                           width=max(PATCH_W, int(size[0]) + 20) if size else PATCH_W, enabled=free and bool(count))
+                           width=max(PATCH_W, int(size[0]) + 20) if size else PATCH_W,
+                           enabled=free and bool(count) and (not drafts or stuck))     # not while a change waits
         editable = self._editable()
         for buttons, _dot, _tip in self.rows.values():
             for button in buttons.values():

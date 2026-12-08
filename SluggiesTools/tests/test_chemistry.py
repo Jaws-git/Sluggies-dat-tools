@@ -275,6 +275,20 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(snap.pending[(0x01, 0x04)], (BAD, GOOD))      # the editor's file names one direction
         self.assertEqual(view.marks(snap, {})[(0x01, 0x04)], view.MISMATCH)
 
+    def test_merged_item_keeps_the_earlier_pairs_as_shown(self):
+        earlier = view.write_item(self.staging, {(0x01, 0x04): GOOD, (0x05, 0x06): BAD, (0x07, 0x08): GOOD})
+        stat = os.path.join(self.tmp, 'stat_edits.json')
+        with open(stat, 'w', encoding='utf-8') as f:                  # a later editor file: 0x05 x 0x06 one-way
+            json.dump(doc(self.image, {'0x05': {'chemistry': {'0x06': GOOD}}}), f)
+        snap = self.snap([view.item_of(earlier), stat])
+        drafts = {(0x07, 0x08): BAD, (0x66, 0x67): GOOD}
+        pairs = view.merged_pairs(snap, drafts, [earlier, os.path.join(self.tmp, 'gone.json')])
+        self.assertEqual(pairs, {(0x01, 0x04): GOOD, (0x07, 0x08): BAD, (0x66, 0x67): GOOD})
+        merged = view.write_item(self.staging, pairs)                   # at the end now: the result is unchanged
+        moved = self.snap([stat, view.item_of(merged)])
+        self.assertEqual(moved.pending[(0x01, 0x04)], (GOOD, GOOD))
+        self.assertEqual(moved.pending[(0x07, 0x08)], (BAD, BAD))
+
     def test_an_unreadable_pending_item(self):
         snap = self.snap([view.item_of(os.path.join(self.tmp, 'gone.json'))])
         self.assertIn('cannot be read', snap.error)
@@ -427,7 +441,7 @@ class ViewTests(unittest.TestCase):
         old = view.write_item(self.staging, {(0x00, 0x04): GOOD})
         snap = self.snap([view.item_of(path)])
         self.assertEqual(view.tooltip(snap, {(0x02, 0x03): NEUTRAL}, 0x03, 0x02),
-                         'unedited: neutral  /  game: bad  /  pending: good  /  edited, not staged: neutral')
+                         'unedited: neutral  /  game: bad  /  pending: good  /  changed, being staged: neutral')
         view.prune_staging(self.staging, [path])
         self.assertEqual((os.path.exists(path), os.path.exists(old)), (True, False))
         self.assertTrue(view.is_item(view.item_of(path)))

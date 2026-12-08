@@ -778,7 +778,7 @@ def stats_dialog(state: dict | None, plan: dict | None, code: int, output: str, 
 
 
 def chemistry_dialog(state: dict | None, plan: dict | None, code: int, output: str, item: str) -> SlotDialog:
-    """The confirm dialog of a chemistry item (``chemistry:<file>``, the Chemistry tab's Stage) after its staging
+    """The confirm dialog of a chemistry item (``chemistry:<file>``, the Chemistry tab's item) after its staging
     check (the pending edits plus this one): what it changes, the warnings (skipped pairs, values another pending
     edit replaces or that replace another's, a paste that overwrites them) and the verdict. ``can_apply`` only when
     the whole check passed and the item is planned."""

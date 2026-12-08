@@ -1011,6 +1011,7 @@ class SluggiesGui:
                           _PROMPT_COLOR)
             self.toast.warn('Nothing to export: tick "Export .sluggies", "Export Icons" or "Export sound files".')
             return
+        self.show_console(True)              # a long run: its progress shows in the console
         # the spinner runs while this export does (not for other tabs' commands)
         dpg.configure_item('export_spinner', show=True)
         if not self.run_chain(steps, lambda *_: dpg.configure_item('export_spinner', show=False)):

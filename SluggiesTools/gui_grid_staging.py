@@ -204,15 +204,17 @@ class GridStagingMixin:
         return True
 
     def offer_chemistry(self, path, on_staged=None):
-        """The staging check of a chemistry file the Chemistry tab wrote (the pending edits plus this one, as a
-        new item at the end of the list). It is staged straight away when the check passes without warnings; else
-        its dialog asks (warnings) or tells (a refusal). ``on_staged`` runs once it is staged. False when the tab is
-        busy or a roster pack load is pending."""
+        """The staging check of a chemistry file the Chemistry tab wrote: the pending edits without the tab's
+        earlier items (the new file holds their pairs too), plus this one at the end of the list. It is staged
+        straight away when the check passes without warnings; else its dialog asks (warnings) or tells (a
+        refusal). ``on_staged`` runs once it is staged. False when the tab is busy or a roster pack load is
+        pending."""
         if self._locked() or self.confirm is not None or self.pending.pack is not None:
             return False
         edit = gui_grid.chemistry_edit(path)
         try:
-            gui_grid.write_edits(self.edits_path, self.pending.staging(edit))
+            gui_grid.write_edits(self.edits_path, self.pending.staging(
+                edit, drop=lambda e: e['op'] == gui_grid.STAT_EDITS and gui_grid.is_chemistry_item(e.get('file'))))
         except OSError as exc:
             self.app.log_line(f'[chemistry] could not write {self.edits_path}: {exc}', _WARN)
             return False
