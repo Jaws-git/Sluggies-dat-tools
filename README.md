@@ -103,6 +103,7 @@ None of this would have been possible without the folks who created the tools an
 - The [Mario Sluggers Model format documentation](https://thatsrightigame.com/sluggers/format_docs/)
 - pyinstaller portable windows setup by [jackharrhy](https://github.com/jackharrhy) 
 - Philenarion for the [Sluggers Stat Editor](https://philenarion.github.io/Sluggers-Stat-Editor/), which the built-in Stat Editor tab is based on, and the people whose stat findings it rests on: LlamaTrauma, The Fun Guy, lonelyVoxel, Becket and its testers (Knockoff, Kircher, C², Zpocalypse, JK41 and others).
+- Sluggers Character Beta & Slugout modding tools, which wwere the first to figure out adding "Custom CPU" configurations
 
 And the helpful Sluggers community for always having an open ear and pointing me in the right directions.  
 "Sluggie" is short for "SLUGGers IntermediatE format".
