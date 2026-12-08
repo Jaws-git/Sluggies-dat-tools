@@ -154,19 +154,34 @@ def describe(directory: int, names: dict[int, str]) -> str:
     return names.get(directory, f'model directory {directory}')
 
 
+def kb(size: int) -> str:
+    """A size for a message, in whole kilobytes (``1,024 KB``)."""
+    return f'{round(size / 1024):,} KB'
+
+
+def kb_over(size: int) -> str:
+    """How much something is over, rounded up: a single byte over still reads ``1 KB``."""
+    return f'{max(1, -(-size // 1024)):,} KB'
+
+
+def need_text(c: CharacterNeed) -> str:
+    """``High 744 KB + Low 76 KB + bat/glove 26 KB = about 847 KB`` (the total holds the block overhead too)."""
+    return f'High {kb(c.high)} + Low {kb(c.low)} + bat/glove {kb(c.gear)} = about {kb(c.need)}'
+
+
 def problem_text(c: CharacterNeed, heap: PlayerHeap, name: str) -> str | None:
     """The warning for one character, or None when it fits."""
     if c.need <= heap.usable:
         return None
-    files = f'High {c.high:,} + Low {c.low:,} + bat/glove {c.gear:,} + {BLOCK_OVERHEAD} = {c.need:,} bytes'
+    files = need_text(c)
     over = c.need - heap.usable
     if heap.big_size is not None and c.need <= heap.big_size - HEAP_HEAD:
-        return (f'{name} needs {files}: {over:,} bytes more than the {heap.size:,}-byte player memory a game '
+        return (f'{name} needs {files}: {kb_over(over)} more than the {kb(heap.size)} of player memory a game '
                 f'without Dolphin\'s 128 MB MEM2 override gets. It plays only with the override '
-                f'({heap.big_size:,} bytes).')
+                f'({kb(heap.big_size)}).')
     size = heap.big_size if heap.big_size is not None else heap.size
     over = c.need - (size - HEAP_HEAD)
-    return (f'{name} needs {files}: {over:,} bytes more than the {size:,}-byte player memory, so the game '
+    return (f'{name} needs {files}: {kb_over(over)} more than the {kb(size)} of player memory, so the game '
             f'crashes when it loads onto the field (often only once it fields: gloves are bigger than bats).')
 
 

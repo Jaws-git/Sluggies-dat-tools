@@ -950,7 +950,10 @@ class SluggiesGui:
                                           callback=lambda *_: self._export_options())
                 dpg.add_checkbox(label='Also Write .glb files', tag='exp_glb', default_value=True,
                                              callback=lambda *_: self._export_options())
-                dpg.add_checkbox(label='Untangle Textures (overwrites 3_Output_Dat/dt_na.dat and main.dol)', tag='exp_untangle')
+                dpg.add_checkbox(label='Untangle Textures (overwrites 3_Output_Dat/dt_na.dat and main.dol)', tag='exp_untangle',
+                                 callback=lambda *_: self._export_options())
+                keep_stadiums = dpg.add_checkbox(label='Do not untangle stadium textures', tag='exp_keep_stadiums',
+                                                 default_value=True, enabled=False, indent=24)
                 icons = dpg.add_checkbox(label='Export Icons', tag='exp_icons', default_value=True)
                 anims = dpg.add_checkbox(label='Export Animations', tag='exp_anim_glb', default_value=True)
                 sounds = dpg.add_checkbox(label='Export Sound Files', tag='exp_sounds',
@@ -962,6 +965,10 @@ class SluggiesGui:
                     dpg.add_text('Export every 3D model as a .sluggie file (the Blender add-on\'s format) into '
                                  '2_Output_Assets.\nOff: no models are exported; untangling, .glb files and the '
                                  'texture and debug options need it.')
+                with dpg.tooltip(keep_stadiums):
+                    dpg.add_text('On (the default): the textures of the ten stadiums keep their original bytes and '
+                                 'names.\nOff: stadium textures that share a name with another texture are changed '
+                                 'and renamed too, like those of every other model.')
                 with dpg.tooltip(icons):
                     dpg.add_text('Write FrontIcon.png and SideIcon.png (plus SideIconAlt.png where a character has an '
                                  'alternate side portrait) into each character model folder.')
@@ -980,6 +987,7 @@ class SluggiesGui:
         models = dpg.get_value('exp_models')
         for tag in ('exp_untangle', 'exp_glb', 'exp_anim_glb', 'exp_notex', 'exp_debug'):
             dpg.configure_item(tag, enabled=models)
+        dpg.configure_item('exp_keep_stadiums', enabled=models and dpg.get_value('exp_untangle'))
 
     def _on_export(self):
         steps = []
@@ -989,6 +997,8 @@ class SluggiesGui:
                               ('exp_notex', '--notex'), ('exp_debug', '--debug')):
                 if dpg.get_value(tag):
                     args.append(flag)
+            if dpg.get_value('exp_untangle') and not dpg.get_value('exp_keep_stadiums'):
+                args.append('--untangle-stadiums')
             if dpg.get_value('exp_anim_glb'):
                 args.append('--anim-glb')
             steps.append(tuple(args))
@@ -1124,6 +1134,8 @@ class SluggiesGui:
             self.grid_tab.request_read(if_changed=True)    # only when the game files differ from the last read
         if dpg.get_item_alias(tab) in ('full_tab', 'export_tab'):
             self.unpack_panel.refresh()                # the game files may have been copied in by hand
+        if dpg.get_item_alias(tab) == 'maintenance_tab':
+            self.maintenance_tab.refresh_compat()
         if dpg.get_item_alias(tab) == 'sounds_tab':
             self.sounds_tab.on_open()
         if dpg.get_item_alias(tab) == 'effects_tab':

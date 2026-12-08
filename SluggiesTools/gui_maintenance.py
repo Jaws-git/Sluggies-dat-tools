@@ -4,7 +4,13 @@
 the problems it finds, each with its files (relative to the tools folder) and what to do. On Windows every file
 has a **Show** button that opens Explorer on it. The scan changes and deletes nothing.
 
-The **Sound** section at the top says whether ffmpeg is installed (``Sound/ffmpeg``) and, when it isn't
+The **Compatibility** section at the top has two lights for the output game (``refresh_compat``, read on a
+worker thread when the tab opens, after a scan and on Refresh): "Wii compatible" (``wii_compat.status``: green
+yes, amber unconfirmed, red no, with one line per reason) and "Gecko codes" (``gecko_compat``: green or red).
+Each has a checkbox for its warning popup (``wii_compat.warnings``): confirming a popup unticks it, ticking it
+here turns the warning back on.
+
+The **Sound** section says whether ffmpeg is installed (``Sound/ffmpeg``) and, when it isn't
 and winget is, offers to install it.
 
 The **Hammerspace** section shows how much of the output ``dt_na.dat`` past the stock end is gaps
@@ -28,6 +34,7 @@ import gui_audio
 import gui_grid
 import maintenance
 import texture_helper
+import wii_compat
 from Hammerspace import Defrag
 from Sound import ffmpeg
 
@@ -41,6 +48,10 @@ _DIM = (170, 170, 170, 255)
 _WARN = (255, 210, 90, 255)
 _OK = (120, 220, 140, 255)
 _ERROR = (255, 120, 110, 255)
+_OFF = (90, 90, 90, 255)
+_LED = {wii_compat.GREEN: (60, 200, 90, 255), wii_compat.AMBER: (240, 170, 40, 255),
+        wii_compat.RED: (225, 60, 55, 255)}
+_REASON = {wii_compat.GREEN: _OK, wii_compat.AMBER: _WARN, wii_compat.RED: _ERROR}
 _WINDOWS = os.name == 'nt'
 _MOVED = re.compile(r'moved (\d+) block')
 
@@ -59,6 +70,8 @@ class MaintenanceTab:
 
     def build(self):
         with dpg.tab(label='Maintenance', tag='maintenance_tab'):
+            self._build_compat()
+            dpg.add_separator()
             dpg.add_text('Sound')
             with dpg.group(horizontal=True):
                 dpg.add_text('ffmpeg: checking...', tag='maintenance_ffmpeg', color=_DIM)
@@ -80,8 +93,7 @@ class MaintenanceTab:
             self._build_dolphin_name()
             dpg.add_separator()
             dpg.add_text('Checks the working folders for problems that make the tools act on the wrong file, and '
-                         'the output game for players and stadiums too big for the game\'s memory. Also shows whether the output '
-                         'game still works with Gecko codes made for the stock game.', wrap=900)
+                         'the output game for players and stadiums too big for the game\'s memory.', wrap=900)
             dpg.add_text(f'Checks: {", ".join(title for title, _check in maintenance.CHECKS)}.', color=_DIM)
             dpg.add_spacer(height=4)
             with dpg.group(horizontal=True):
@@ -94,6 +106,74 @@ class MaintenanceTab:
         self.picks.add_dialog('maintenance_dolphin_dialog', gui_grid.IMAGE_EXTENSIONS)
         self.check_ffmpeg()
         self.check_hammerspace()
+        self.refresh_compat()
+
+    # ------------------------------------------------------------------------------------------------ compatibility
+
+    def _build_compat(self):
+        dpg.add_text('Compatibility')
+        for kind, label in ((wii_compat.WII, 'Warn about Wii compatibility changes'),
+                            (wii_compat.GECKO, 'Warn about Gecko code compatibility changes')):
+            with dpg.group(horizontal=True):
+                with dpg.drawlist(width=20, height=20):
+                    dpg.draw_circle((10, 11), 7, color=(20, 20, 20, 255), fill=_OFF, tag=f'maintenance_{kind}_led')
+                dpg.add_text('checking...', tag=f'maintenance_{kind}_text', color=_DIM)
+                dpg.add_spacer(width=24)
+                dpg.add_checkbox(label=label, tag=f'maintenance_{kind}_warn', default_value=True, user_data=kind,
+                                 callback=lambda _s, on, which: wii_compat.set_warn(self.app.root_dir, which, on))
+            dpg.add_group(tag=f'maintenance_{kind}_reasons', indent=28)
+        dpg.add_text('The Wii light is an estimate from Dolphin tests: nothing here is tested on a console yet. '
+                     + wii_compat.DOLPHIN_ONLY_NOTE + ' A warning popup appears before a change that risks either '
+                     'compatibility; confirming it unticks its box.', color=_DIM, wrap=1300)
+        dpg.add_button(label='Refresh', callback=lambda: self.refresh_compat())
+
+    def refresh_compat(self):
+        """Read both compatibility states of the output game on a worker thread (the sound archive is compared
+        whole), and the warning checkboxes from their file."""
+        for kind, on in wii_compat.warnings(self.app.root_dir).items():
+            if dpg.does_item_exist(f'maintenance_{kind}_warn'):
+                dpg.set_value(f'maintenance_{kind}_warn', on)
+
+        def work():
+            results = []
+            for read in (wii_compat.status, maintenance.gecko_status):
+                try:
+                    results.append(read(self.app.root_dir))
+                except Exception as exc:     # noqa: BLE001 - shown as the line's text
+                    results.append(f'{type(exc).__name__}: {exc}')
+            self.app.output_queue.put(('call', self._compat_read, *results))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _compat_read(self, wii, gecko):
+        if wii is None:
+            self._compat_line(wii_compat.WII, _OFF, 'Wii compatible: no 3_Output_Dat/main.dol yet.', _DIM)
+        elif isinstance(wii, str):
+            self._compat_line(wii_compat.WII, _OFF, f'Wii compatible: the check failed ({wii})', _ERROR)
+        else:
+            text = {wii_compat.GREEN: 'yes (nothing known or suspected to break it)',
+                    wii_compat.AMBER: 'unconfirmed (untested on a console)',
+                    wii_compat.RED: 'no'}[wii.level]
+            self._compat_line(wii_compat.WII, _LED[wii.level], f'Wii compatible: {text}', _REASON[wii.level],
+                              [(reason.text, _REASON[reason.level]) for reason in wii.reasons])
+        if gecko is None:
+            self._compat_line(wii_compat.GECKO, _OFF, 'Gecko codes (Dolphin): no 3_Output_Dat/main.dol yet.', _DIM)
+        elif isinstance(gecko, str):
+            self._compat_line(wii_compat.GECKO, _OFF, f'Gecko codes (Dolphin): the check failed ({gecko})', _ERROR)
+        elif gecko.compatible:
+            self._compat_line(wii_compat.GECKO, _LED[wii_compat.GREEN], 'Gecko codes (Dolphin): compatible', _OK,
+                              [(gecko.detail[:1].upper() + gecko.detail[1:] + '.', _DIM)])
+        else:
+            self._compat_line(wii_compat.GECKO, _LED[wii_compat.RED], 'Gecko codes (Dolphin): not compatible',
+                              _ERROR, [(f'{gecko.detail[:1].upper() + gecko.detail[1:]}. Gecko codes made for the '
+                                        'stock game (e.g. CPU vs CPU) may not work with these files.', _ERROR)])
+
+    def _compat_line(self, kind, led, text, color, reasons=()):
+        dpg.configure_item(f'maintenance_{kind}_led', fill=led)
+        dpg.set_value(f'maintenance_{kind}_text', text)
+        dpg.configure_item(f'maintenance_{kind}_text', color=color)
+        dpg.delete_item(f'maintenance_{kind}_reasons', children_only=True)
+        for line, line_color in reasons:
+            dpg.add_text(line, parent=f'maintenance_{kind}_reasons', color=line_color, wrap=1250)
 
     # ------------------------------------------------------------------------------------------------ ffmpeg
 
@@ -334,24 +414,20 @@ class MaintenanceTab:
         dpg.configure_item('maintenance_scan', enabled=False)
         dpg.set_value('maintenance_status', 'Scanning...')
         dpg.configure_item('maintenance_status', color=_DIM)
+        self.refresh_compat()
 
         def work():
             try:
                 result, error = maintenance.scan(self.app.root_dir), None
             except Exception as exc:
                 result, error = None, f'{type(exc).__name__}: {exc}'
-            try:
-                gecko = maintenance.gecko_status(self.app.root_dir)
-            except Exception as exc:         # noqa: BLE001 - shown as the line's text
-                gecko = f'{type(exc).__name__}: {exc}'
-            self.app.output_queue.put(('call', self._scan_done, result, error, gecko))
+            self.app.output_queue.put(('call', self._scan_done, result, error))
         threading.Thread(target=work, daemon=True).start()
 
-    def _scan_done(self, result, error, gecko=None):
+    def _scan_done(self, result, error):
         self.scanning = False
         dpg.configure_item('maintenance_scan', enabled=True)
         dpg.delete_item('maintenance_results', children_only=True)
-        self._add_gecko(gecko)
         if error is not None:
             self._status(f'The scan failed: {error}', _ERROR)
             return
@@ -366,20 +442,6 @@ class MaintenanceTab:
         self._status(f'{len(problems)} problem{"s" if len(problems) != 1 else ""} found.', _WARN)
         for problem in problems:
             self._add_problem(problem)
-
-    def _add_gecko(self, gecko):
-        """The first result line: whether the output game still works with stock-game Gecko codes."""
-        if gecko is None:
-            text, color = 'Gecko codes: no 3_Output_Dat/main.dol yet.', _DIM
-        elif isinstance(gecko, str):
-            text, color = f'Gecko codes: the check failed ({gecko})', _ERROR
-        elif gecko.compatible:
-            text, color = f'Gecko codes: compatible ({gecko.detail}).', _OK
-        else:
-            text, color = (f'Gecko codes: not compatible ({gecko.detail}). Gecko codes made for the stock game (e.g. '
-                           'CPU vs CPU) may not work with these files.', _WARN)
-        dpg.add_text(text, parent='maintenance_results', color=color, wrap=1300)
-        dpg.add_spacer(height=6, parent='maintenance_results')
 
     def _status(self, text, color):
         dpg.set_value('maintenance_status', text)

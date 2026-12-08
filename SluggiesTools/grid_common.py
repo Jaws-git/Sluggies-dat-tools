@@ -132,6 +132,7 @@ class SlotDialog:
     gecko_break: bool = False                   # applying breaks Gecko code compatibility: red Confirm, never skipped
     memory_over: bool = False                   # a character will not fit its player memory: red "... anyway", never skipped
     menu: bool = False                          # a choice, not a confirmation (the item tile's list): never skipped
+    compat_kinds: tuple = ()                    # the compatibility warnings shown (wii_compat.KINDS): off once confirmed
 
     @property
     def danger(self) -> bool:

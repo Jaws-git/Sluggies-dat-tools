@@ -142,13 +142,15 @@ def dialog_skippable(dialog: SlotDialog) -> bool:
     return dialog.can_apply or not any(kind in (WARN, ERROR) for _text, kind in dialog.lines)
 
 
-def with_gecko_warning(dialog: SlotDialog, breaks: bool) -> SlotDialog:
-    """A summary whose dry run recorded a Gecko code compatibility break (``gecko_compat.read_check``): the
-    warning in red above the verdict, and the flag (red Confirm, never skipped). Dialogs that cannot apply stay
-    as they are."""
+def with_gecko_warning(dialog: SlotDialog, breaks) -> SlotDialog:
+    """A summary whose dry run recorded a Gecko code compatibility break (``breaks``: ``gecko_compat.read_details``,
+    or True): its lines in red above the verdict (the Gecko line, and the real Wii line when the record has it),
+    and the flag (red Confirm, never skipped). Dialogs that cannot apply stay as they are."""
     if breaks and dialog.can_apply:
-        dialog.lines.insert(len(dialog.lines) - 1, (gecko_compat.WARNING, ERROR))
+        at = len(dialog.lines) - 1
+        dialog.lines[at:at] = [(line, ERROR) for line in gecko_compat.warning_lines(breaks)]
         dialog.gecko_break = True
+        dialog.compat_kinds = tuple(gecko_compat.warning_kinds(breaks))
     return dialog
 
 

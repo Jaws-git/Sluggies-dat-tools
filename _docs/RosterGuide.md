@@ -669,8 +669,23 @@ python start.py --load-roster my_roster.sluggiesroster
   On the grid, slots whose staged edits cause the break get a red border in
   place of the orange one, and a red line in their tooltip and slot details.
   The red marks only show while the output game is still compatible.
-  **Cancel** writes nothing. Maintenance → Scan shows whether the output
-  game still works with these Gecko codes. The All-In-One Export leaves the
+  **Cancel** writes nothing. **Confirm** goes on and turns the warning off
+  for later runs. The Maintenance tab's **Compatibility** section shows
+  whether the output game still works with these Gecko codes, and its
+  checkbox turns the warning back on.
+- **Real Wii compatibility:** everything here is tested in Dolphin only.
+  The Maintenance tab's **Wii compatible** light is green while nothing
+  known or suspected to break on a console is in the output game, amber
+  ("unconfirmed") once it holds something untested there (the tools' code
+  area in `main.dol`, models rebuilt into the grown `dt_na.dat`, a player
+  memory level past +48 KB, a changed sound archive), and red when a
+  character needs more player memory than a console has (it then plays
+  only in Dolphin with the 128 MB memory override). Each cause is listed
+  under the light. The first change that turns the light amber or red asks
+  in the same red popup as the Gecko warning; **Confirm** turns that
+  warning off too, and its checkbox on the Maintenance tab turns it back
+  on. Dolphin texture packs, Dolphin's Gecko code list and the autopicker
+  PC tool do nothing on a console. The All-In-One Export leaves the
   game options off; stage CPU vs CPU in Gameplay → CPU vs CPU (Patch Game
   writes it) and set player memory in the Options tab.
 - **The MSS-AutoTeam autopicker** (`_Sluggers Characters Beta External

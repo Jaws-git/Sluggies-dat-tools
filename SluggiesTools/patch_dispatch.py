@@ -36,6 +36,7 @@ import SluggiesTools.slogger as slogger  # noqa: E402
 import SluggiesTools.texture_helper as _tex  # noqa: E402
 import SluggiesTools.model_files as _model_files  # noqa: E402
 import SluggiesTools.low_change as _low_change  # noqa: E402
+import SluggiesTools.wii_compat as _wii_compat  # noqa: E402
 from SluggiesTools.binfmt import decode_field as _decode_field  # noqa: E402
 from SluggiesTools.binfmt import load_sluggie as _load_sluggie  # noqa: E402
 import UntanglePolicy  # noqa: E402
@@ -530,6 +531,23 @@ def _with_low_fallback(filenames, target_id, low_fallback, validate_only):
     return list(filenames) + [low_fallback]
 
 
+def routes_to_hammerspace(filenames):
+    """Whether any of the files to patch goes through the Hammerspace builder (files that cannot be resolved
+    don't count: the patch loop reports those)."""
+    for filename in filenames:
+        try:
+            if filename.lower().endswith('.png'):
+                path = _tex.resolve_png_to_texture(filename, SEARCH_DIR).sluggie_path
+                found = (path, _read_sluggie(path).get('SluggiesModel', {}))
+            else:
+                found = _resolve_sluggie_quietly(filename)
+        except (OSError, ValueError):
+            continue
+        if found is not None and _needs_hammerspace(found[1], found[0]):
+            return True
+    return False
+
+
 def run_patching(filenames, unpatch=False, target_id=None, as_low=False, validate_only=False, target_file=None,
                  low_fallback=None):
     """Patch or unpatch each file. Returns True when every file went through (a .png as much as a .sluggie:
@@ -543,6 +561,9 @@ def run_patching(filenames, unpatch=False, target_id=None, as_low=False, validat
     that did not make it into the slot. When the run patches both models of a
     high-/low-poly pair, the first one is checked against the second one's
     incoming block (``_lod_pairs``)."""
+    if (not unpatch and not validate_only and (target_id is not None or routes_to_hammerspace(filenames))
+            and not _wii_compat.guard_models('the model patch', _wii_compat.root())):
+        return False
     if target_id is not None:
         # A slot takes an L_ model only under its own high-poly model, so the
         # high-poly file goes first (by the model it patches: a variant's name

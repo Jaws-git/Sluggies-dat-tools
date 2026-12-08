@@ -16,6 +16,11 @@ The question is asked only when the change breaks compatibility, i.e. the file i
 be afterwards; a game already incompatible is not asked again. In the GUI it is a ``danger`` popup (red Confirm,
 shown even with "Skip confirmation popups" on); dry runs only record it in :func:`check_path` for the GUI's
 summary dialogs.
+
+The popup is ``wii_compat.ask``, shared with the real Wii check: adding DOL hammerspace to a game that is still
+"green" there risks both, so one popup names both. Confirming turns the warnings shown off for later runs
+(``wii_compat.set_warn``; the Maintenance tab turns them back on), and a warning that is off is neither asked
+nor recorded.
 """
 
 import json
@@ -24,7 +29,7 @@ import sys
 from dataclasses import dataclass
 
 try:                                       # as SluggiesTools.gecko_compat (start.py, the GUI, the exe)
-    from . import slogger
+    from . import slogger, wii_compat
     from .Dol import dolfile
     from .Roster import dol_hammerspace
 except ImportError:                        # as a bare module, SluggiesTools on sys.path
@@ -33,6 +38,7 @@ except ImportError:                        # as a bare module, SluggiesTools on 
         if _path not in sys.path:
             sys.path.insert(0, _path)
     import slogger
+    import wii_compat
     from Dol import dolfile
     import dol_hammerspace
 
@@ -41,10 +47,7 @@ OUTPUT_FOLDER = '3_Output_Dat'
 INPUT_FOLDER = '1_Input'
 # Set by the dispatcher (``--accept-gecko-break``, or after its own question) for the commands it runs.
 ACCEPT_ENV = 'SLUGGIES_GECKO_ACCEPTED'
-WARNING = ('Gecko code compatibility: this change moves the game memory (DOL hammerspace). Gecko codes made '
-           'for the stock game (e.g. CPU vs CPU) and the stock MSS-AutoTeam autopicker will stop working with '
-           'these files.')
-QUESTION = WARNING + '\nContinue anyway? (y/n) '
+WARNING = wii_compat.GECKO_LINE             # a summary dialog's line
 # A pending grid edit that breaks it (tooltips, the slot level).
 PENDING_WARNING = ('Gecko code compatibility break: once written, some Gecko codes made for the stock game (e.g. CPU vs '
                    'CPU) and the stock MSS-AutoTeam autopicker may stop working.')
@@ -99,8 +102,16 @@ def clear_check(root_dir: str) -> None:
 
 
 def record(root_dir: str, what: str, **details) -> None:
-    """A dry run found a break: log the warning and record it (and ``details``) for the GUI."""
-    slogger.warning(f'{WARNING} ({what})', source=SOURCE)
+    """A dry run found a break: log the warning and record it (and ``details``) for the GUI, with the lines to
+    show (``lines``: the Gecko line, and the real Wii line while the game is still green there) and their warning
+    kinds (``kinds``). Nothing is recorded when those warnings are off."""
+    lines = wii_compat.shown(True, wii_compat.untested_line(root_dir), root_dir)
+    if not lines:
+        slogger.info(f'{WARNING} ({what}; the warning is turned off)', source=SOURCE)
+        return
+    details = {**details, 'lines': list(lines.values()), 'kinds': list(lines)}
+    for line in lines.values():
+        slogger.warning(f'{line} ({what})', source=SOURCE)
     path = check_path(root_dir)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     # Written whole or not at all: a cut-off file reads as "no break" (read_details).
@@ -125,6 +136,18 @@ def read_check(root_dir: str) -> bool:
     return bool(read_details(root_dir))
 
 
+def warning_lines(details) -> list[str]:
+    """The lines a summary dialog shows for a recorded break (``read_details``; True: the Gecko line alone)."""
+    lines = details.get('lines') if isinstance(details, dict) else None
+    return list(lines) if lines else [WARNING]
+
+
+def warning_kinds(details) -> list[str]:
+    """The warnings (``wii_compat.KINDS``) a recorded break's lines belong to."""
+    kinds = details.get('kinds') if isinstance(details, dict) else None
+    return list(kinds) if kinds else [wii_compat.GECKO]
+
+
 def accepted() -> bool:
     return bool(os.environ.get(ACCEPT_ENV))
 
@@ -140,12 +163,9 @@ def confirm(what: str) -> bool:
     if accepted():
         slogger.info(f'Gecko code compatibility given up for {what} (accepted earlier)', source=SOURCE)
         return True
-    try:
-        answer = slogger.ask(QUESTION, kind='danger')
-    except EOFError:
-        answer = ''
-    if answer.strip().lower() in ('y', 'yes'):
-        slogger.info(f'Gecko code compatibility given up for {what} (confirmed)', source=SOURCE)
+    root_dir = wii_compat.root()
+    if wii_compat.ask(what, gecko=True, wii=wii_compat.untested_line(root_dir), root_dir=root_dir):
+        slogger.info(f'Gecko code compatibility given up for {what}', source=SOURCE)
         accept()
         return True
     slogger.warning(f'Cancelled: {what} would break Gecko code compatibility; nothing was written.', source=SOURCE)

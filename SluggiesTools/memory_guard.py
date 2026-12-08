@@ -13,7 +13,8 @@ that skips the build checks of edits staged earlier still knows theirs.
 
 A dry run records what it found for the GUI's dialogs (:func:`check_path`, like ``gecko_compat``); a writing run
 asks first (:func:`confirm`: a ``danger`` popup in the GUI, never skipped), unless the user accepted it already
-(``--accept-memory-over``: :data:`ACCEPT_ENV`).
+(``--accept-memory-over``: :data:`ACCEPT_ENV`). With a 128 MB level on, a character that fits the level but not
+the stock-memory heap plays in Dolphin only: a writing run asks about that too (``wii_compat.guard_over``).
 """
 
 import json
@@ -21,13 +22,14 @@ import os
 import sys
 
 try:                                       # as SluggiesTools.memory_guard (start.py, the GUI, the exe)
-    from . import game_memory, slogger
+    from . import game_memory, slogger, wii_compat
 except ImportError:                        # as a bare module, SluggiesTools on sys.path
     _HERE = os.path.dirname(os.path.abspath(__file__))
     if _HERE not in sys.path:
         sys.path.insert(0, _HERE)
     import game_memory
     import slogger
+    import wii_compat
 
 SOURCE = 'memory'
 GUI_FOLDER = '_gui'
@@ -107,16 +109,15 @@ def lookup_size(root_dir: str, path: str) -> int | None:
 # --------------------------------------------------------------------------
 
 def heap_text(heap: game_memory.PlayerHeap) -> str:
-    """``the 984,064-byte player memory (+128 KB)``."""
+    """``the 961 KB of player memory (+128 KB)``."""
     extra = (heap.selected - game_memory.game_options.PLAYER_HEAP_STOCK) // 1024
     level = 'stock' if extra <= 0 else (f'+{extra // 1024} MB' if extra >= 1024 and extra % 1024 == 0
                                         else f'+{extra} KB')
-    return f'the {heap.selected:,}-byte player memory ({level})'
+    return f'the {game_memory.kb(heap.selected)} of player memory ({level})'
 
 
 def need_text(c: game_memory.CharacterNeed) -> str:
-    return (f'High {c.high:,} + Low {c.low:,} + bat/glove {c.gear:,} + {game_memory.BLOCK_OVERHEAD} = '
-            f'{c.need:,} bytes')
+    return game_memory.need_text(c)
 
 
 def over_text(name: str, c: game_memory.CharacterNeed, heap: game_memory.PlayerHeap) -> str | None:
@@ -124,7 +125,7 @@ def over_text(name: str, c: game_memory.CharacterNeed, heap: game_memory.PlayerH
     over = c.need - heap.selected_usable
     if over <= 0:
         return None
-    return f'{name} needs {need_text(c)}: {over:,} bytes more than {heap_text(heap)}.'
+    return f'{name} needs {need_text(c)}: {game_memory.kb_over(over)} more than {heap_text(heap)}.'
 
 
 def _files(raw: dict, root_dir: str) -> tuple[dict[int, int], list[str]]:
@@ -268,9 +269,18 @@ def guard(section: dict | None, what: str, root_dir: str, dry_run: bool = False)
     problems, notes = evaluate(section, heap, root_dir)
     for note in notes:
         slogger.warning(note, source=SOURCE)
-    if not problems:
+    # With a 128 MB level, a character between the stock-memory heap and the level's fits in Dolphin only.
+    console_only = []
+    if heap.big_size is not None:
+        known = {p['id'] for p in problems}
+        console_only = [p['name'] for p in evaluate(section, game_memory.PlayerHeap(heap.size), root_dir)[0]
+                        if p['id'] not in known]
+    if problems:
+        if dry_run:
+            record(root_dir, what, problems)
+            return True
+        if not confirm(what, [p['text'] for p in problems]):
+            return False
+    if dry_run or not console_only:
         return True
-    if dry_run:
-        record(root_dir, what, problems)
-        return True
-    return confirm(what, [p['text'] for p in problems])
+    return wii_compat.guard_over(console_only, what, root_dir)

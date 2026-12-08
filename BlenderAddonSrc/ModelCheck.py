@@ -1420,16 +1420,16 @@ def _scene_partner(scope, scopes, low):
 
 def _player_memory_text(need, parts):
     level = core.player_heap_level(need)
-    files = " + ".join(parts) + f" + {core.PLAYER_BLOCK_OVERHEAD} = {need:,} bytes"
+    files = " + ".join(parts) + f" = about {core.format_kb(need)}"
     stock = core.player_heap_usable(0)
     if level is None:
         top = core.player_heap_usable(core.PLAYER_HEAP_MAX_KB)
         return (ERROR, "Too big for player memory", f"Over {core.format_heap_kb(core.PLAYER_HEAP_MAX_KB)}",
-                f"Needs ~{files}, {need - top:,} B over max player memory: crashes on field. "
+                f"Needs ~{files}, {core.format_kb(need - top, over=True)} over max player memory: crashes on field. "
                 "Shrink meshes/textures.")
     extra_kb, big = level
     name = core.format_heap_kb(extra_kb)
-    detail = (f"Needs ~{files}, stock {stock:,}: crashes on field. "
+    detail = (f"Needs ~{files}, stock {core.format_kb(stock)}: crashes on field. "
               f"Set Player memory ≥ {name} (character grid).")
     if big:
         detail += " Needs Dolphin MEM2 128 MB override; crashes on real Wii."
@@ -1459,7 +1459,7 @@ def check_player_memory(scopes):
                 estimate = estimate_scope_size(other)
                 if estimate is not None:
                     sizes[role] = sum(estimate)
-                    parts[role] = f"{role} {sizes[role]:,} (estimate)"
+                    parts[role] = f"{role} {core.format_kb(sizes[role])} (estimate)"
         missing = "High" if low else "Low"
         if missing not in sizes:
             path = _partner_on_disk(scope, not low)
@@ -1467,13 +1467,13 @@ def check_player_memory(scopes):
             if not length:
                 continue   # no partner: not a character (a bat, a glove, an object)
             sizes[missing] = length
-            parts[missing] = f"{missing} {length:,} (its .sluggie, not loaded)"
+            parts[missing] = f"{missing} {core.format_kb(length)} (its .sluggie, not loaded)"
         if "High" not in sizes or "Low" not in sizes:
             continue
         need = core.player_heap_need(sizes["High"], sizes["Low"])
         if core.player_heap_level(need) == (0, False):
             continue
-        ordered = [parts["High"], parts["Low"], f"bat/glove {core.PLAYER_GEAR_ALLOWANCE:,} (the largest stock one)"]
+        ordered = [parts["High"], parts["Low"], f"bat/glove {core.format_kb(core.PLAYER_GEAR_ALLOWANCE)} (the largest stock one)"]
         severity, text, label, detail = _player_memory_text(need, ordered)
         owner = partner if low and partner is not None else scope
         yield Finding("player_memory", severity, owner.name, text, detail,

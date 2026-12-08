@@ -39,7 +39,8 @@ class UntangleContext:
     (an export without the flag, and every stadium directory)."""
     #: Dolphin names taken so far, over the whole export.
     seen_names: set = field(default_factory=set)
-    #: ``(image address, palette address or None)`` -> ``(name, image override, tlut override)`` of every
+    #: ``(image address, palette address or None, width, height, format)`` -> ``(name, image override, tlut
+    #: override)`` of every
     #: texture handled: a block reached from several directory records is changed once (``untangle_texture``).
     handled_images: dict = field(default_factory=dict)
     #: Lines for the "Untangle updates" and "Untangle warnings" parts of the report.
@@ -77,7 +78,9 @@ def untangle_texture(untangle_context, tex, dolphin_name, image_abs, model_absol
     seen_names = untangle_context.seen_names
     handled = untangle_context.handled_images
     palette_abs = tex.parent.absolute + tex.paletteDataPtr if tex.paletteDataPtr > 0 else None
-    address = (image_abs, palette_abs)
+    # Size and format too: a second descriptor may start at the same image bytes (stadium prototype sta00 has a
+    # 16x16 texture at the start of a 256x256 one). It is another texture with a name of its own.
+    address = (image_abs, palette_abs, tex.width, tex.height, tex.format)
     if address in handled:
         dolphin_name, image_override, tlut_override = handled[address]
         seen_names.add(dolphin_name)

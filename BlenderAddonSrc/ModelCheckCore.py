@@ -833,8 +833,9 @@ def format_heap_kb(extra_kb: int) -> str:
     return f"+{extra_kb // 1024} MB" if extra_kb >= 1024 and extra_kb % 1024 == 0 else f"+{extra_kb} KB"
 
 
-def format_kb(value: int) -> str:
-    return f"{(value + 512) // 1024:,} KB"
+def format_kb(value: int, over: bool = False) -> str:
+    """A byte count in whole kilobytes; ``over`` rounds up (one byte over still reads 1 KB)."""
+    return f"{max(1, -(-value // 1024)) if over else (value + 512) // 1024:,} KB"
 
 
 def size_line(model_bytes: int, texture_bytes_: int) -> str:

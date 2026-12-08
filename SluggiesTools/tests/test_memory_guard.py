@@ -135,7 +135,7 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(notes, [])
         self.assertEqual(problems[0]['id'], '0x09')
         self.assertEqual(problems[0]['over'], 910_404 - STOCK.selected_usable)
-        self.assertIn('870,400-byte player memory (stock)', problems[0]['text'])
+        self.assertIn('850 KB of player memory (stock)', problems[0]['text'])
         self.assertEqual(memory_guard.evaluate(self.section(ref(self.hp)), BIG_2MB, self.root)[0], [])
 
     def test_unknown_sizes_are_noted_not_refused(self):

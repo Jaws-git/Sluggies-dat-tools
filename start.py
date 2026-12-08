@@ -230,6 +230,24 @@ def _memory_guard():
     return memory_guard
 
 
+def _wii():
+    from SluggiesTools import wii_compat
+    return wii_compat
+
+
+def _wii_chain_guard(commands, what):
+    """Before a planned chain's first write: ask when it puts a model into DAT hammerspace while the game is still
+    expected to work on a real Wii (``wii_compat.guard_chain``). True to go on."""
+    def patch_writes(args):
+        files = []
+        for value in args[1:]:
+            if value.startswith('--'):
+                break
+            files.append(value)
+        return patch_dispatch.routes_to_hammerspace(files)
+    return _wii().guard_chain(commands, what, ROOT_DIR, patch_writes)
+
+
 def _chain_marker():
     from SluggiesTools import chain_marker
     return chain_marker
@@ -256,6 +274,8 @@ def run_roster_switch(config, dry_run=False):
                      source="dispatcher")
         return True
     if not _gecko().guard_chain(commands, 'the roster switch', ROOT_DIR):
+        return False
+    if not _wii_chain_guard(commands, 'the roster switch'):
         return False
     return run_chain_commands(commands, 'Roster switch')
 
@@ -344,6 +364,8 @@ def run_slot_chain(target_id=None, sluggie=None, dry_run=False, edits_file=None,
         plan = json.load(f)
     commands = plan['commands']
     if not dry_run and not _gecko().guard_chain(commands, 'the slot edits', ROOT_DIR):
+        return False
+    if not dry_run and not _wii_chain_guard(commands, 'the slot edits'):
         return False
     checks = [args for args in commands if '--validate-only' in args]     # the planner puts them first
     writes = [args for args in commands if '--validate-only' not in args]
@@ -451,6 +473,8 @@ def run_load_roster(path, dry_run=False):
         plan = json.load(f)
     commands = plan['commands']
     if not _gecko().guard_chain(commands, 'the roster pack', ROOT_DIR, dry_run):
+        return False
+    if not dry_run and not _wii_chain_guard(commands, 'the roster pack'):
         return False
     if not _memory_guard().guard(plan.get('memory'), 'the roster pack', ROOT_DIR, dry_run):
         return False
@@ -594,7 +618,7 @@ def run_bench(slots=None, dh=True, off=False, dry_run=False):
     return subprocess.run(cmd, cwd=TOOLS_DIR).returncode == 0
 
 
-def run_export(debug=False, notex=False, untangle=False, glb=False, anim_glb=False):
+def run_export(debug=False, notex=False, untangle=False, glb=False, anim_glb=False, untangle_stadiums=False):
     if importlib.util.find_spec('numpy') is None:
         slogger.error("Missing required package: numpy", source="dispatcher")
         slogger.error("Run: pip install numpy", source="dispatcher")
@@ -607,6 +631,8 @@ def run_export(debug=False, notex=False, untangle=False, glb=False, anim_glb=Fal
         extra_args.append('--debug')
     if untangle:
         extra_args.append('--untangle')
+    if untangle_stadiums:
+        extra_args.append('--untangle-stadiums')
     if glb:
         extra_args.append('--glb')
     if anim_glb:
@@ -730,6 +756,7 @@ MODES = (
     Mode('bench', lambda a: run_bench(a.bench, dh=not a.no_dh, dry_run=a.dry_run), dry_run=True),
     Mode('bench_off', lambda a: run_bench(off=True, dry_run=a.dry_run), dry_run=True),
     Mode('export', lambda a: run_export(debug=a.debug, notex=a.notex, untangle=a.untangle, glb=a.glb,
+                                        untangle_stadiums=a.untangle_stadiums,
                                         anim_glb=a.anim_glb)),
     Mode('export_icons', lambda a: run_export_icons(use_output=a.use_output)),
     Mode('export_sounds', lambda a: run_export_sounds()),
@@ -893,12 +920,14 @@ def parse_args():
 
     parser.add_argument('--debug', action='store_true', help='export only: write uncompressed .sluggie files with binary data as raw byte arrays instead of xz-compressed hex')
     parser.add_argument('--notex', action='store_true', help='export only: skip texture extraction')
+    parser.add_argument('--untangle-stadiums', action='store_true', help='export only, with --untangle: untangle the stadium textures too (left as they are by default)')
     parser.add_argument('--untangle', action='store_true', help='export only: pass untangling flag through to export process')
     parser.add_argument('--glb', action='store_true', help='export only: also write .glb model files (always writes .sluggie files)')
     parser.add_argument('--anim-glb', action='store_true', help='export only: also write each character\'s raw animation files (anm/*.anm), plus a .glb of each with --glb')
     parser.add_argument('--use-output', action='store_true', help='export-icons only: read DOL/DAT from 3_Output_Dat instead of 1_Input')
     parser.add_argument('--dry-run', action='store_true', help='roster/game-options/slot chains: validate without writing bytes')
     parser.add_argument('--accept-gecko-break', action='store_true', help='write without asking when the change breaks Gecko code compatibility (main.dol gets DOL hammerspace; used by the GUI after its summary showed the warning)')
+    parser.add_argument('--accept-wii-break', action='store_true', help='write without asking when the change is untested on, or breaks, a real Wii')
     parser.add_argument('--accept-memory-over', action='store_true', help='write without asking when a character would not fit its player memory (used by the GUI after its summary showed the warning)')
     parser.add_argument('--drop-voice-clips', action='store_true', help='slot edits, roster switch and pack load: go on without asking when custom voice clips cannot be read back from 3_Output_Dat/sound_NA/MY2.brsar (missing or damaged); they are removed from the roster')
     parser.add_argument('--dolphin', metavar='DIR', help="unpack-game only: Dolphin's main folder (the one with DolphinTool)")
@@ -935,6 +964,8 @@ def parse_args():
         parser.error('--notex can only be used with --export.')
     if args.untangle and not args.export:
         parser.error('--untangle can only be used with --export.')
+    if args.untangle_stadiums and not args.untangle:
+        parser.error('--untangle-stadiums can only be used with --export --untangle.')
     if args.glb and not args.export:
         parser.error('--glb can only be used with --export.')
     if args.anim_glb and not args.export:
@@ -1103,6 +1134,8 @@ def main() -> int:
     memory_before = _memory_snapshot() if _changes_game_memory(args) else None
     if args.accept_gecko_break:
         _gecko().accept()
+    if args.accept_wii_break:
+        _wii().accept()
     if args.accept_memory_over:
         _memory_guard().accept()
     if args.drop_voice_clips:
@@ -1133,6 +1166,8 @@ if __name__ == '__main__':
     # texture_helper.TPL_CACHE_ENV: the patch scripts keep their encoded textures here (set for this process and
     # every script it starts; not in main(), which tests call).
     os.environ.setdefault('SLUGGIES_TPL_CACHE', os.path.join(ROOT_DIR, '_gui', 'tpl_cache'))
+    # wii_compat.ROOT_ENV: where the compatibility warnings' switches are kept (the same rule as above).
+    os.environ.setdefault('SLUGGIES_ROOT_DIR', ROOT_DIR)
     if not run_bundled_script_mode():
         rc = main()
         if rc != 0:

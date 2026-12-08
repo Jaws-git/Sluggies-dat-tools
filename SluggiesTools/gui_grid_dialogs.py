@@ -13,6 +13,7 @@ from PIL import Image
 
 import gui_grid
 import memory_guard
+import wii_compat
 from gui_grid_layout import (
     BUTTON_H, CONFIRM_W, DIALOG_LINES, FONT_REL, GAP, PORTRAIT, _DIM, _ERROR, _LINE_COLORS, _OK, _PENDING,
     _WARN, _rgba, _source_thumbnail,
@@ -374,7 +375,15 @@ class GridDialogsMixin:
         (``gui_grid.dialog_skippable``) it is not shown: OK runs (Close for an info dialog), the log gets the title
         and its warnings. A Gecko code compatibility break (``dialog.gecko_break``) is always shown, OK as a red
         Confirm that Enter does not press; a player memory warning (``dialog.memory_over``) likewise, OK as a red
-        "... anyway" (``gui_grid.anyway_label``)."""
+        "... anyway" (``gui_grid.anyway_label``). Confirming a dialog with compatibility warnings turns those
+        warnings off for later runs (``wii_compat.confirmed``; the Maintenance tab turns them back on)."""
+        if dialog.compat_kinds:
+            run_ok = on_ok
+
+            def on_ok():
+                wii_compat.confirmed(dialog.compat_kinds, self.app.root_dir)
+                self.app.maintenance_tab.refresh_compat()
+                run_ok()
         if self.app.skip_confirmations() and gui_grid.dialog_skippable(dialog):
             self.app.log_line(f'[character grid] {dialog.title} ({"OK" if dialog.can_apply else "popup"} skipped)',
                               _DIM)

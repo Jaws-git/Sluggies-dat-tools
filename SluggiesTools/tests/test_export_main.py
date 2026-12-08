@@ -133,7 +133,15 @@ class MainTests(_QuietLogger):
                 code = export.main(['--notex', '--debug', '--glb', '--anim-glb', '--untangle'])
         self.assertEqual(code, 1)                          # a model that could not be written
         self.assertEqual(seen, {'export_tex': False, 'export_glb': True, 'export_anim': True,
-                                'untangle_tex': True, 'context': None, 'compressed': False})
+                                'untangle_tex': True, 'skip_stadiums': True, 'context': None, 'compressed': False})
+        with mock.patch.object(export, 'confirm_overwrite', return_value=True), \
+                mock.patch.object(export, 'load_dol_dirs', return_value={}), \
+                mock.patch.object(export, 'export_directories', side_effect=directories), \
+                mock.patch.object(export, 'write_texture_hash_overlaps_report'), \
+                mock.patch.object(export, 'open', create=True,
+                                  side_effect=lambda path, mode: real_open(os.devnull, mode)):
+            export.main(['--notex', '--untangle', '--untangle-stadiums'])
+        self.assertIs(seen['skip_stadiums'], False)        # stadium textures only on request
 
     def test_entries_that_are_no_models_are_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:

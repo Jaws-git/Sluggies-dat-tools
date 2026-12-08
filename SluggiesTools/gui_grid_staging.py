@@ -416,8 +416,9 @@ class GridStagingMixin:
                              'Injecting a roster rebuilds the grid, so the pending edits would no longer fit.')
 
     def _gecko_break(self):
-        """Whether the dry run that just ended recorded a Gecko code compatibility break (``gecko_compat``)."""
-        return gecko_compat.read_check(self.app.root_dir)
+        """What the dry run that just ended recorded about a Gecko code compatibility break
+        (``gecko_compat.read_details``; empty: none)."""
+        return gecko_compat.read_details(self.app.root_dir)
 
     def _switch(self, path, accept_gecko=False):
         self._end_action()

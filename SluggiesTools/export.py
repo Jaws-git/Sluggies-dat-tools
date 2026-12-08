@@ -2,7 +2,7 @@
 
 ``start.py`` launches this file as a child script with ``SluggiesTools`` as the working directory; the
 ``../1_Input``, ``../2_Output_Assets`` and ``../3_Output_Dat`` paths below are relative to it. Flags:
-``--notex``, ``--untangle``, ``--glb``, ``--anim-glb``, ``--debug``. ``main(argv)`` is the whole run and returns
+``--notex``, ``--untangle``, ``--untangle-stadiums``, ``--glb``, ``--anim-glb``, ``--debug``. ``main(argv)`` is the whole run and returns
 the exit code; importing the module does nothing.
 
 What is here: the run (prompts, the ``--untangle`` preparation of ``3_Output_Dat``, the loop over the
@@ -237,7 +237,7 @@ def prepare_untangle_output_files(input_dir='../1_Input', output_dat_dir='../3_O
 
 
 def export_directories(dat, dirs, untangle_context=None, *, export_tex=True, export_glb=False,
-                       export_anim=False, untangle_tex=False):
+                       export_anim=False, untangle_tex=False, skip_stadiums=UNTANGLE_SKIP_STADIUMS):
     """Export every directory of ``dirs`` (``load_dol_dirs``) read through ``dat`` into ``outdir``; the
     ``(dir, file index, error)`` of each entry that is a model and still could not be written."""
     failed_entries = []
@@ -255,7 +255,7 @@ def export_directories(dat, dirs, untangle_context=None, *, export_tex=True, exp
         # Stadiums (dirs 7-16) keep their original texture names and bytes:
         # pass a None untangle context so no renaming or dat rewriting happens.
         dir_untangle_context = untangle_context
-        if UNTANGLE_SKIP_STADIUMS and dir_ind in STADIUM_DIR_INDICES:
+        if skip_stadiums and dir_ind in STADIUM_DIR_INDICES:
             dir_untangle_context = None
             _slogger.info(
                 'Skipping texture untangling for stadium directory.',
@@ -339,6 +339,8 @@ def main(argv=None) -> int:
     _slogger.configure()
     export_tex = '--notex' not in argv
     untangle_tex = '--untangle' in argv
+    # Stadium textures are left alone unless asked for (``--untangle-stadiums``).
+    skip_stadiums = UNTANGLE_SKIP_STADIUMS and '--untangle-stadiums' not in argv
     export_glb = '--glb' in argv
     export_anim = '--anim-glb' in argv  # raw anm/*.anm; their .glb files also need --glb
     sluggie_document.set_compression('--debug' not in argv)
@@ -398,7 +400,8 @@ def main(argv=None) -> int:
         # (dir, file index, error) of entries that are models and still failed
         failed_entries = export_directories(
             dat, dirs, untangle_context,
-            export_tex=export_tex, export_glb=export_glb, export_anim=export_anim, untangle_tex=untangle_tex)
+            export_tex=export_tex, export_glb=export_glb, export_anim=export_anim, untangle_tex=untangle_tex,
+            skip_stadiums=skip_stadiums)
 
     write_texture_hash_overlaps_report(
         outdir,
