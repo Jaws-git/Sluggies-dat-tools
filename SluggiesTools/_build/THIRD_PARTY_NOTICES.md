@@ -16,6 +16,24 @@ release build and verified against SHA-256
 Its original `gpl-2.0.txt`, documentation, support files, and runtime files are
 kept together under `_internal/tools/wiimms-szs-tools` in the Windows package.
 
+## Wiimms ISO Tools (wit)
+
+The portable Windows release includes `wit.exe` from the official Cygwin64
+distribution of Wiimms ISO Tools v3.05a-r8638, to pack an unpacked game into a
+disc image. It is placed in `_internal/tools/wiimms-szs-tools/bin` and uses the
+Cygwin runtime files of the SZS Tools there.
+
+- Project and documentation: https://wit.wiimm.de/
+- Official downloads: https://wit.wiimm.de/download.html
+- Source code: https://github.com/Wiimm/wiimms-iso-tools
+- License: GNU General Public License, version 2 or later (the full text is the
+  `gpl-2.0.txt` in `_internal/tools/wiimms-szs-tools`)
+
+`wit.exe` is taken unchanged from `wit-v3.05a-r8638-cygwin64.zip` (SHA-256
+`049670558970f0cea2796d68e0ba1e48491474b5708bf12a95ab8a185f4e59c1`); the file
+itself has SHA-256
+`46026c652117628a25882a9c2615844c5054e347ed5144bb78fbf8c8285e3e83`.
+
 ## Open Sans
 
 The roster expansion draws character name plates with Open Sans

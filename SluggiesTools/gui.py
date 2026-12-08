@@ -1137,6 +1137,7 @@ class SluggiesGui:
             self.unpack_panel.refresh()                # the game files may have been copied in by hand
         if dpg.get_item_alias(tab) == 'maintenance_tab':
             self.maintenance_tab.refresh_compat()
+            self.maintenance_tab.refresh_paths()       # an unpack or the export tabs may have changed them
         if dpg.get_item_alias(tab) == 'sounds_tab':
             self.sounds_tab.on_open()
         if dpg.get_item_alias(tab) == 'effects_tab':

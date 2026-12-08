@@ -20,6 +20,14 @@ through the command runner), which reports the file size before and after.
 **Dolphin texture name** encodes an image (picked, or on Windows dropped onto its field from Explorer: ``file_drop``) in the chosen GX format the way the patchers do
 (``texture_helper.dolphin_texture_name``: wimgt) and shows the file name Dolphin's texture dump would give it,
 in a read-only field with a Copy button. An image already named like a Dolphin dump uses the format in its name.
+
+**Paths** (at the end) edits the Dolphin folder and game image of the export tabs' unpack panel (``gui_unpack``:
+the same GUI settings) and the deployment directory, ``3_Output_Dat/sluggiespath`` (read by the deploy step and
+``CopyFilesToGameDir.bat``). A deployment directory that is no unpacked game is refused; a cleared one removes the
+file, so the next deploy asks again. The checks run on a worker thread (DolphinTool) when the tab opens and after
+each change. The **Modded image target** (GUI setting ``repack_target``; empty: ``repack_game.default_output``,
+the game image's name + ``_Modded``) is where **Repack game image** writes: it deploys the patched files
+(``--deploy-game-files``), then packs the deployment directory into the image (``--repack-game``, ``repack_game``).
 """
 
 import os
@@ -33,7 +41,10 @@ import dearpygui.dearpygui as dpg
 import gui_audio
 import gui_grid
 import maintenance
+import gui_unpack
+import repack_game
 import texture_helper
+import unpack_game
 import wii_compat
 from Hammerspace import Defrag
 from Sound import ffmpeg
@@ -54,6 +65,14 @@ _LED = {wii_compat.GREEN: (60, 200, 90, 255), wii_compat.AMBER: (240, 170, 40, 2
 _REASON = {wii_compat.GREEN: _OK, wii_compat.AMBER: _WARN, wii_compat.RED: _ERROR}
 _WINDOWS = os.name == 'nt'
 _MOVED = re.compile(r'moved (\d+) block')
+_PATH_FOLDER_DIALOG = 'maintenance_path_folder_dialog'
+_PATH_IMAGE_DIALOG = 'maintenance_path_image_dialog'
+_PATH_NAMES = ('dolphin', 'image', 'deploy', 'repack')
+REPACK_SETTING = 'repack_target'      # only a target the user typed or picked; else the default is shown
+
+
+def _same_file(a, b):
+    return bool(a and b) and os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
 def _mb(n):
@@ -67,6 +86,10 @@ class MaintenanceTab:
         self.dat_size_before = None          # dt_na.dat size when Defragment started
         self.ffmpeg_install_failed = None    # why the last winget install did not finish, until it is shown
         self.picks = gui_audio.FilePicks(app)
+        self._paths_lock = threading.Lock()
+        self._paths_wanted = None            # the path values the worker checks next
+        self._paths_checking = False
+        self.repack_problem = 'the paths are being checked'   # why Repack cannot start now (None: it can)
 
     def build(self):
         with dpg.tab(label='Maintenance', tag='maintenance_tab'):
@@ -102,8 +125,14 @@ class MaintenanceTab:
                 dpg.bind_item_theme('maintenance_scan', 'primary_theme')
                 dpg.add_text('', tag='maintenance_status')
             dpg.add_separator()
-            dpg.add_child_window(tag='maintenance_results', border=False, height=-1)
+            dpg.add_group(tag='maintenance_results')    # a group, not a filling child window: Paths follows
+            dpg.add_separator()
+            self._build_paths()
         self.picks.add_dialog('maintenance_dolphin_dialog', gui_grid.IMAGE_EXTENSIONS)
+        self.app.add_folder_dialog(_PATH_FOLDER_DIALOG)
+        self.app.add_file_dialog(_PATH_IMAGE_DIALOG, ('Game images{' + ','.join(unpack_game.IMAGE_EXTENSIONS) + '}',
+                                                      '.*'))
+        self.refresh_paths()
         self.check_ffmpeg()
         self.check_hammerspace()
         self.refresh_compat()
@@ -458,6 +487,265 @@ class MaintenanceTab:
                 dpg.add_text('  ' + self._relative(path))
         dpg.add_text(problem.advice, parent=parent, color=_DIM, wrap=1300)
         dpg.add_spacer(height=6, parent=parent)
+
+    # ------------------------------------------------------------------------------------------------ paths
+
+    def _build_paths(self):
+        dpg.add_text('Paths')
+        dpg.add_text('The Dolphin folder and game image are the ones the export tabs ask for when 1_Input has no '
+                     'game files. The deployment directory is the unpacked game the patched files are copied into: '
+                     f'it is kept in {gui_grid.GAME_DIR_FILE_REL}, which CopyFilesToGameDir.bat reads too.',
+                     color=_DIM, wrap=1300)
+        rows = (('dolphin', 'Dolphin folder', self._browse_dolphin,
+                 "Dolphin's main folder, the one with Dolphin.exe and DolphinTool.exe"),
+                ('image', 'Game image', self._browse_image,
+                 'Mario Super Sluggers (US) as ISO, WBFS, RVZ, WIA, GCZ or CISO'),
+                ('deploy', 'Deployment directory', self._browse_deploy,
+                 f'The unpacked game\'s main folder (the one holding {" and ".join(gui_grid.GAME_SUBDIRS)}); '
+                 'cleared, the folder is asked for at the next deploy'),
+                ('repack', 'Modded image target', self._browse_repack,
+                 'The image Repack writes: by default the game image\'s name + "_Modded". It may be the original '
+                 'image itself (replaced once the new one is complete). ISO, WBFS, CISO, WIA and WDF are written '
+                 'by wit; RVZ and GCZ are converted from a temporary ISO by DolphinTool (needs the Dolphin '
+                 'folder). Cleared, the default comes back.'))
+        with dpg.table(header_row=False, policy=dpg.mvTable_SizingFixedFit, borders_innerH=False):
+            dpg.add_table_column(width_fixed=True, init_width_or_weight=150)
+            dpg.add_table_column(width_fixed=True, init_width_or_weight=760)
+            dpg.add_table_column(width_fixed=True)
+            for name, label, browse, tip in rows:
+                with dpg.table_row():
+                    text = dpg.add_text(label)
+                    field = dpg.add_input_text(tag=f'maintenance_path_{name}', width=760, on_enter=True,
+                                               callback=lambda _s, value, n=name: self._set_path(n, value))
+                    dpg.add_button(label='Browse...', callback=lambda *_, b=browse: b())
+                for item in (text, field):
+                    with dpg.tooltip(item):
+                        dpg.add_text(tip)
+                with dpg.table_row():
+                    dpg.add_text('')
+                    dpg.add_text('', tag=f'maintenance_path_{name}_status', wrap=760)
+                    dpg.add_text('')
+        dpg.add_text('Press Enter in a field to apply what you typed.', color=_DIM)
+        dpg.add_spacer(height=4)
+        with dpg.group(horizontal=True):
+            button = dpg.add_button(label='Repack game image', tag='maintenance_repack', width=170, height=44,
+                                    callback=lambda: self.confirm_repack())
+            dpg.bind_item_theme(button, 'primary_theme')
+            self.app.action_buttons.append(button)
+            dpg.add_text('', tag='maintenance_repack_status', wrap=1100)
+        dpg.add_text('Copies the patched files from 3_Output_Dat into the deployment directory first (as '
+                     '"Deploy patched files" does), then packs that whole game into the modded image target.',
+                     color=_DIM, wrap=1300)
+
+    def _path_file(self):
+        return os.path.join(self.app.root_dir, gui_grid.GAME_DIR_FILE_REL)
+
+    def _path_values(self):
+        """(Dolphin folder, game image, deployment directory, modded image target) as stored now; the target
+        is the default beside the game image while the user gave none."""
+        def setting(key):
+            value = self.app.settings.get(key, '')
+            return gui_grid.clean_game_dir(value if isinstance(value, str) else '')
+        image = setting(gui_unpack.IMAGE_SETTING)
+        return (setting(gui_unpack.DOLPHIN_SETTING), image, gui_grid.read_game_dir(self._path_file()),
+                setting(REPACK_SETTING) or repack_game.default_output(image))
+
+    def refresh_paths(self):
+        """Show the stored paths (they also change in the export tabs and by an unpack) and check them."""
+        if not dpg.does_item_exist('maintenance_path_dolphin'):
+            return
+        values = self._path_values()
+        for name, value in zip(_PATH_NAMES, values):
+            tag = f'maintenance_path_{name}'
+            if not dpg.is_item_active(tag) and dpg.get_value(tag) != value:
+                dpg.set_value(tag, value)
+        with self._paths_lock:
+            self._paths_wanted = values
+            if self._paths_checking:
+                return
+            self._paths_checking = True
+        threading.Thread(target=self._paths_worker, daemon=True).start()
+
+    def _paths_worker(self):
+        """Check the paths (DolphinTool runs for the first two, hence the thread); a stale result is dropped."""
+        while True:
+            with self._paths_lock:
+                wanted, self._paths_wanted = self._paths_wanted, None
+                if wanted is None:
+                    self._paths_checking = False
+                    return
+            dolphin, image, deploy, repack = wanted
+            try:
+                dolphin_problem = unpack_game.dolphin_problem(dolphin) if dolphin else None
+                tool = unpack_game.dolphin_tool(dolphin) if dolphin and dolphin_problem is None else None
+                image_problem = unpack_game.image_problem(tool, image) if image else None
+                deploy_problem = gui_grid.game_dir_problem(deploy) if deploy else None
+                repack_status, repack_problem = self._repack_check(dolphin, dolphin_problem, image, deploy,
+                                                                   deploy_problem, repack)
+            except Exception as exc:          # noqa: BLE001 - a check must never end the worker silently
+                dolphin_problem = image_problem = deploy_problem = f'the check failed: {exc}'
+                tool = None
+                repack_status, repack_problem = (dolphin_problem, _ERROR), dolphin_problem
+            result = {
+                'dolphin': ((dolphin_problem, _ERROR) if dolphin_problem else ('OK', _OK)) if dolphin
+                else ('Not set', _DIM),
+                'image': ((image_problem, _ERROR) if image_problem
+                          else ('OK: Mario Super Sluggers (US)', _OK) if tool
+                          else ('The file exists (its game is checked once the Dolphin folder is valid)', _DIM))
+                if image else ('Not set', _DIM),
+                'deploy': ((deploy_problem, _ERROR) if deploy_problem else ('OK', _OK)) if deploy
+                else ('Not set: asked for at the next deploy', _DIM),
+                'repack': repack_status,
+                'repack_problem': repack_problem,
+            }
+            self.app.output_queue.put(('call', self._paths_checked, wanted, result))
+
+    def _paths_checked(self, checked, result):
+        if checked != self._path_values():
+            return                            # changed meanwhile: a newer check follows
+        for name in _PATH_NAMES:
+            text, color = result[name]
+            dpg.configure_item(f'maintenance_path_{name}_status', default_value=text[:1].upper() + text[1:],
+                               color=color)
+        self.repack_problem = result['repack_problem']
+        if self.repack_problem is None:
+            self._repack_status('Ready.', _OK)
+        else:
+            self._repack_status(f'Not ready: {self.repack_problem}.', _DIM)
+
+    def _set_path(self, name, value):
+        value = gui_grid.clean_game_dir(value)
+        if name == 'deploy':
+            if not self._store_deploy_dir(value):
+                return
+        elif name == 'repack':
+            if value == repack_game.default_output(self._path_values()[1]):
+                value = ''                    # the default: it follows the game image again
+            try:
+                self.app.settings.set(REPACK_SETTING, value)
+            except OSError as exc:
+                self.app.log_line(f'[maintenance] the {REPACK_SETTING} setting could not be saved: {exc}', _WARN)
+        else:
+            key = gui_unpack.DOLPHIN_SETTING if name == 'dolphin' else gui_unpack.IMAGE_SETTING
+            try:
+                self.app.settings.set(key, value)
+            except OSError as exc:
+                self.app.log_line(f'[maintenance] the {key} setting could not be saved: {exc}', _WARN)
+            self.app.unpack_panel.refresh()   # the export tabs' fields show the same setting
+        self.refresh_paths()
+
+    def _store_deploy_dir(self, game_dir):
+        """Write (or, cleared, remove) 3_Output_Dat/sluggiespath. A folder that is no unpacked game is refused,
+        so the file never holds one the copy would reject."""
+        path_file = self._path_file()
+        problem = gui_grid.game_dir_problem(game_dir) if game_dir else None
+        try:
+            if problem is not None:
+                dpg.set_value('maintenance_path_deploy', gui_grid.read_game_dir(path_file))
+                self.app.toast.error(f'Deployment directory not changed: {problem}', hint=None)
+                return False
+            if game_dir:
+                os.makedirs(os.path.dirname(path_file), exist_ok=True)
+                gui_grid.write_game_dir(path_file, game_dir)
+            elif os.path.exists(path_file):
+                os.remove(path_file)
+        except (OSError, UnicodeError) as exc:
+            self.app.log_line(f'[maintenance] could not write {path_file}: {exc}', _WARN)
+            self.app.toast.error('The deployment directory could not be stored (see the console).')
+            return False
+        self.app.log_line(f'[maintenance] deployment directory: {game_dir or "(cleared)"}', _OK)
+        return True
+
+    def _browse_dolphin(self):
+        self.app.pick_folder(_PATH_FOLDER_DIALOG, "Choose Dolphin's main folder (the one with Dolphin.exe)",
+                             lambda folder: self._set_path('dolphin', folder), initial_dir=self._path_values()[0])
+
+    def _browse_image(self):
+        image = self._path_values()[1]
+        self.app.pick_files(_PATH_IMAGE_DIALOG, 'Choose the game image',
+                            [('Game images', ';'.join('*' + ext for ext in unpack_game.IMAGE_EXTENSIONS)),
+                             ('All files', '*.*')],
+                            lambda paths: self._set_path('image', paths[0]),
+                            initial_dir=os.path.dirname(image) if image else unpack_game.input_dir(self.app.root_dir))
+
+    def _browse_deploy(self):
+        self.app.pick_folder(_PATH_FOLDER_DIALOG, "Choose the unpacked game's main folder (the one with DATA)",
+                             lambda folder: self._set_path('deploy', folder), initial_dir=self._path_values()[2])
+
+    def _browse_repack(self):
+        target = self._path_values()[3]
+        exts = ';'.join('*' + ext for ext in repack_game.EXTENSIONS)
+        self.app.pick_files(_PATH_IMAGE_DIALOG, 'Choose where to write the modded image',
+                            [('Game images', exts), ('All files', '*.*')],
+                            lambda paths: self._set_path('repack', paths[0]), save=True,
+                            default_ext=os.path.splitext(target)[1].lstrip('.') or 'iso',
+                            initial_dir=os.path.dirname(target) if target else None,
+                            default_name=os.path.basename(target) if target else None)
+
+    # ------------------------------------------------------------------------------------------------ repack
+
+    @staticmethod
+    def _repack_check(dolphin, dolphin_problem, image, deploy, deploy_problem, repack):
+        """((status text, color) of the target row, why Repack cannot start or None). Worker thread."""
+        problem = repack_game.output_problem(repack) if repack else 'no target: set a game image or choose one'
+        if problem is not None:
+            return (problem, _ERROR if repack else _DIM), problem
+        if repack_game.needs_dolphin(repack) and (not dolphin or dolphin_problem):
+            problem = (f'{os.path.splitext(repack)[1][1:].upper()} images are converted by DolphinTool: set a '
+                       'valid Dolphin folder (or pick .iso / .wbfs)')
+            return (problem, _ERROR), problem
+        if _same_file(repack, image):
+            status = ('OK: replaces the original game image', _WARN)
+        elif os.path.exists(repack):
+            status = ('OK: the existing file is replaced', _WARN)
+        else:
+            status = ('OK', _OK)
+        if not deploy or deploy_problem:
+            return status, 'set a valid deployment directory (the unpacked game that is packed)'
+        if repack_game.find_wit()[0] is None:
+            return status, 'wit (Wiimms ISO Tools) was not found'
+        return status, None
+
+    def _repack_status(self, text, color):
+        dpg.set_value('maintenance_repack_status', text)
+        dpg.configure_item('maintenance_repack_status', color=color)
+
+    def confirm_repack(self):
+        if self.app.busy:
+            return
+        if self.repack_problem is not None:
+            self._repack_status(f'Not started: {self.repack_problem}.', _ERROR)
+            return
+        dolphin, image, deploy, target = self._path_values()
+        if _same_file(target, image):
+            replaces = '\n\nIt REPLACES the original game image.'
+        elif os.path.exists(target):
+            replaces = '\n\nThe existing file is replaced.'
+        else:
+            replaces = ''
+        self.app.confirm('Repack game image?',
+                         f'Copies the patched files from 3_Output_Dat into\n{deploy}\nthen packs that game into\n'
+                         f'{target}{replaces}\n\nThis takes a few minutes.',
+                         lambda: self.repack(dolphin, target))
+
+    def repack(self, dolphin, target):
+        repack_args = ('--repack-game', target)
+        if dolphin and repack_game.needs_dolphin(target):
+            repack_args += ('--dolphin', dolphin)
+        self.app.show_console(True)          # wit's progress shows in the console
+        if not self.app.run_chain([gui_grid.DEPLOY_ARGS, repack_args], self._repack_done):
+            self._repack_status('Not started: another command or a sound write is running.', _WARN)
+            return
+        self._repack_status('Deploying and packing...', _WARN)
+
+    def _repack_done(self, code, _output):
+        if code == 0:
+            self._repack_status('Image written.', _OK)
+            self.app.toast.ok('Modded game image written.')
+        else:
+            self._repack_status('Failed: see the console.', _ERROR)
+            self.app.toast.error('The game image was not written: see the console.')
+        self.refresh_paths()
 
     def _relative(self, path):
         try:

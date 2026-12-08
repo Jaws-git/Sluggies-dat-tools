@@ -56,6 +56,12 @@ WIIMMS_VENDORED = TOOLING_ROOT / "vendor" / WIIMMS_ARCHIVE
 WIIMMS_SHA256 = "ac54b82806d5867d2d9f003df972164138ae4f7a7ab8f29d8397664f31c9e892"
 # Inside PyInstaller's contents directory; start.py adds its bin/ to PATH.
 WIIMMS_DIR = PACKAGE / "_internal" / "tools" / "wiimms-szs-tools"
+# wit.exe alone from Wiimms ISO Tools (wit-v3.05a-r8638-cygwin64.zip, zip SHA-256
+# 049670558970f0cea2796d68e0ba1e48491474b5708bf12a95ab8a185f4e59c1), to repack an unpacked game into an image.
+# It needs only cygwin1.dll, cygz.dll and cygncursesw-10.dll, which the SZS Tools' bin/ already has: it goes there.
+WIT_VERSION = "v3.05a-r8638"
+WIT_VENDORED = TOOLING_ROOT / "vendor" / f"wit-{WIT_VERSION}" / "wit.exe"
+WIT_SHA256 = "46026c652117628a25882a9c2615844c5054e347ed5144bb78fbf8c8285e3e83"
 
 
 def clean() -> None:
@@ -203,6 +209,12 @@ def bundle_wiimms_tools() -> None:
     if not wimgt.exists():
         raise FileNotFoundError(f"Bundled wimgt executable not found: {wimgt}")
 
+    digest = hashlib.sha256(WIT_VENDORED.read_bytes()).hexdigest()
+    if digest != WIT_SHA256:
+        raise RuntimeError(f"wit.exe checksum mismatch: expected {WIT_SHA256}, got {digest}")
+    print(f"Adding wit.exe from Wiimms ISO Tools {WIT_VERSION}")
+    shutil.copyfile(WIT_VENDORED, destination / "bin" / "wit.exe")
+
 
 def verify() -> Path:
     executable = PACKAGE / ("sluggies-dat-tools.exe" if platform.system() == "Windows" else "sluggies-dat-tools")
@@ -223,6 +235,7 @@ def verify() -> Path:
     if platform.system() == "Windows":
         windows_required = (
             WIIMMS_DIR / "bin" / "wimgt.exe",
+            WIIMMS_DIR / "bin" / "wit.exe",
             WIIMMS_DIR / "bin" / "cygwin1.dll",
             WIIMMS_DIR / "gpl-2.0.txt",
         )
