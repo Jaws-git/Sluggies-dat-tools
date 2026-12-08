@@ -327,6 +327,22 @@ def export_directories(dat, dirs, untangle_context=None, *, export_tex=True, exp
 INPUT_FILES = ('../1_Input/main.dol', '../1_Input/dt_na.dat')     # relative to SluggiesTools/, the export's cwd
 
 
+def reset_sounds(root_dir=None):
+    """After an untangle export (``3_Output_Dat/dt_na.dat`` and ``main.dol`` start over from 1_Input): the sound
+    effects and volumes the roster runs would apply again are reset and the output sound archive is 1_Input's
+    again (``Sound/library_reset``). A failure is a warning: the export itself is done."""
+    if root_dir is None:
+        root_dir = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+    try:
+        from Sound import library_reset
+        lines = library_reset.reset(root_dir)
+    except Exception as exc:                 # noqa: BLE001 - numpy missing, a locked file, ...
+        _slogger.warning(f'The sound effects and volumes could not be reset: {exc}', source='export')
+        return
+    for line in lines:
+        _slogger.info(line, source='export')
+
+
 def missing_inputs() -> list:
     """The game files of 1_Input the export reads that are not there."""
     return [path for path in INPUT_FILES if not os.path.isfile(path)]
@@ -416,6 +432,8 @@ def main(argv=None) -> int:
         shown = '; '.join(failures[:10]) + (f'; and {len(failures) - 10} more' if len(failures) > 10 else '')
         _slogger.error(f'{len(failures)} model(s) could not be exported: {shown}', source='export')
         return 1
+    if untangle_context is not None:
+        reset_sounds()
     return 0
 
 

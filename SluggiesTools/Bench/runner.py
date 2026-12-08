@@ -29,14 +29,14 @@ import slogger  # noqa: E402
 try:
     from .. import gecko_compat
     from ..Dol import dolfile
-    from ..GameOptions import game_options
+    from ..GameOptions import game_options, neg_chem
     from ..Roster import datfile, derive, dol_hammerspace, state_cli
     from ..Roster import runner as roster_runner
     from . import section
 except ImportError:
     import gecko_compat
     from Dol import dolfile
-    from GameOptions import game_options
+    from GameOptions import game_options, neg_chem
     import datfile
     import derive
     import dol_hammerspace
@@ -95,14 +95,16 @@ def build(image: dolfile.DolImage, vanilla: dolfile.DolImage, dat, settings: sec
             section.unhook(image)
             return log, True
         log = section.remove(image, dat, vanilla)
-        return log + game_options.remove(image, []), False      # drops sections that hold no roster
+        log += game_options.remove(image, [])                   # drops sections that hold no roster
+        return log + neg_chem.sync(image, dat, vanilla, input_dat=input_dat), False     # the layout is stock again
     if deployed is not None and deployed.settings == settings:
         return [f'bench players: already on, {settings.describe()}'], False
     if deployed is not None and has_roster(image) and not deployed.owns_layout:
         log = section.apply_dol(image, settings, deployed.elements, deployed.message, False)
         log.append('bench players: the roster is rebuilt next, which lays the new bench out')
         return log, True
-    return section.apply(image, dat, vanilla, settings, input_dat=input_dat), False
+    log = section.apply(image, dat, vanilla, settings, input_dat=input_dat)
+    return log + neg_chem.sync(image, dat, vanilla, input_dat=input_dat), False     # the bench built the layout anew
 
 
 def rerun_roster(output_dir: str, input_dir: str, dry_run: bool) -> list[str]:

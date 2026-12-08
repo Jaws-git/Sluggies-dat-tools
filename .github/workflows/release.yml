@@ -14,6 +14,11 @@ on:
         required: true
         default: false
         type: boolean
+      skip_macos:
+        description: Skip the macOS tests for this run (when no macOS runner is available)
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -25,7 +30,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # skip_macos exists only on manual runs; pushes and pull requests always test all three.
+        os: ${{ fromJSON(inputs.skip_macos && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     env:
       UV_PYTHON_PREFERENCE: only-system

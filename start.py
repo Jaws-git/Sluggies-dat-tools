@@ -212,10 +212,11 @@ def run_repack_game(output, dolphin=None):
     return subprocess.run(cmd, cwd=TOOLS_DIR).returncode == 0
 
 
-def run_roster(config=None, remove=False, dry_run=False, state=None, keep_stat_edits=False):
+def run_roster(config=None, remove=False, dry_run=False, state=None, keep_stat_edits=False, reset_sounds=False):
     """Roster expansion: inject a roster configuration or a derived state (or only reset the roster to vanilla,
     stat edits included unless ``keep_stat_edits``). A ``config`` given here keeps no slot customisations
-    (``--fresh``); ``run_roster_switch`` is the default."""
+    (``--fresh``); ``run_roster_switch`` is the default. ``reset_sounds``: the sound effect and volume libraries
+    of ``_gui`` are left out and emptied (``Sound/library_reset``)."""
     cmd = python_script_command(ROSTER_SCRIPT)
     if config:
         cmd += ['--config', os.path.abspath(config)]       # the injector runs in SluggiesTools/
@@ -225,6 +226,8 @@ def run_roster(config=None, remove=False, dry_run=False, state=None, keep_stat_e
         cmd.append('--remove')
     if keep_stat_edits:
         cmd.append('--keep-stat-edits')
+    if reset_sounds:
+        cmd.append('--reset-sounds')
     if dry_run:
         cmd.append('--dry-run')
     return subprocess.run(cmd, cwd=TOOLS_DIR).returncode == 0
@@ -722,7 +725,7 @@ def _run_roster_mode(args) -> bool:
     if args.config and not (args.fresh or args.remove):
         return run_roster_switch(args.config, dry_run=args.dry_run)
     return run_roster(config=args.config, remove=args.remove, dry_run=args.dry_run, state=args.state,
-                      keep_stat_edits=args.keep_stat_edits)
+                      keep_stat_edits=args.keep_stat_edits, reset_sounds=args.fresh)
 
 
 def _run_patch_mode(args) -> bool:
@@ -963,7 +966,7 @@ def parse_args():
     parser.add_argument('--report', metavar='FILE', help='apply-gameplay only: write the check as JSON into FILE (used by the GUI)')
     parser.add_argument('--focus', metavar='0xNN', help='stat-bridge-export only: the character the stat editor preselects')
     parser.add_argument('--remove', action='store_true', help='roster only: reset the roster to vanilla (against 1_Input), stat edits included (gameplay settings are kept), and stop')
-    parser.add_argument('--fresh', action='store_true', help="roster --config only: do not keep the slots' customisations (models in new IDs, names, portraits, stats sources, voices; slots leaving the grid are not reset); stat edits are still carried")
+    parser.add_argument('--fresh', action='store_true', help="roster --config only: do not keep the slots' customisations (models in new IDs, names, portraits, stats sources, voices; slots leaving the grid are not reset) and reset the sound effects and volumes of _gui (Sound FX, Set volume); stat edits are still carried")
     parser.add_argument('--keep-stat-edits', action='store_true', help='roster --remove only: carry the stat edits over (used by --load-roster)')
     parser.add_argument('--on', nargs='+', default=[], metavar='OPTION', help='game-options only: turn these options on (cpu_vs_cpu, cpu_management, player_heap_16 / _32 / _48)')
     parser.add_argument('--off', nargs='+', default=[], metavar='OPTION', help='game-options only: turn these options off')

@@ -6,6 +6,10 @@
 
 The options survive roster runs (menu [7]); menu [1]'s untangle export copies
 a fresh ``main.dol`` from 1_Input, so options have to be turned on again after it.
+
+One option also needs a file of ``dt_na.dat``: the bad chemistry marker's skull in the select layout
+(``neg_chem.sync``). While it is on, or turned on or off, the output ``dt_na.dat`` is opened too and both files
+are written together (``Roster/runner.commit``).
 """
 
 import argparse
@@ -23,13 +27,17 @@ import slogger  # noqa: E402
 try:
     from .. import game_memory, gecko_compat, memory_guard
     from ..Dol import dolfile
-    from . import game_options
+    from ..Roster import datfile
+    from ..Roster import runner as roster_runner
+    from . import game_options, neg_chem
 except ImportError:
     import game_memory
     import gecko_compat
     import memory_guard
     from Dol import dolfile
-    from GameOptions import game_options
+    import datfile
+    import runner as roster_runner
+    from GameOptions import game_options, neg_chem
 
 SOURCE = 'game-options'
 ROOT = os.path.normpath(os.path.join(_TOOLS_DIR, '..'))
@@ -40,9 +48,12 @@ class GameOptionsRunError(RuntimeError):
     pass
 
 
-def build(output_dir: str = OUTPUT_DIR, on=(), off=(), input_dir: str | None = None) -> tuple[bytes, bytes, list[str]]:
+def build(output_dir: str = OUTPUT_DIR, on=(), off=(), input_dir: str | None = None,
+          opened: list | None = None) -> tuple[bytes, bytes, list[str]]:
     """``(current, new, log)``: ``main.dol`` before and after the change, built in memory. ``input_dir`` (default:
-    ``1_Input`` beside ``output_dir``) holds the stock ``main.dol`` that turning a floor option off reads."""
+    ``1_Input`` beside ``output_dir``) holds the stock ``main.dol`` that turning a floor option off reads.
+    ``opened``: a list that gets the output ``dt_na.dat`` (a ``DatFile`` with its changes pending) when the bad
+    chemistry marker opened it; the caller writes it with the DOL."""
     dol_path = os.path.join(output_dir, 'main.dol')
     if not os.path.isfile(dol_path):
         raise GameOptionsRunError(f'{dol_path} is missing: run the normal pipeline first (menu [1])')
@@ -52,8 +63,8 @@ def build(output_dir: str = OUTPUT_DIR, on=(), off=(), input_dir: str | None = N
     with open(dol_path, 'rb') as f:
         current = f.read()
     image = dolfile.DolImage(current)
-    vanilla_path = os.path.join(input_dir or os.path.join(os.path.dirname(os.path.abspath(output_dir)), '1_Input'),
-                                'main.dol')
+    input_dir = input_dir or os.path.join(os.path.dirname(os.path.abspath(output_dir)), '1_Input')
+    vanilla_path = os.path.join(input_dir, 'main.dol')
     vanilla = None
     if os.path.isfile(vanilla_path):
         with open(vanilla_path, 'rb') as f:
@@ -61,6 +72,13 @@ def build(output_dir: str = OUTPUT_DIR, on=(), off=(), input_dir: str | None = N
     log = game_options.remove(image, off, vanilla) + game_options.apply(image, on)
     if 'outfield_dives' in set(on) | set(off):
         log += game_options.refresh_custom_cpu(image, vanilla)
+    if neg_chem.KEY in set(on) | set(off) or game_options.is_on(image, neg_chem.KEY):
+        dat_path, input_dat_path = os.path.join(output_dir, 'dt_na.dat'), os.path.join(input_dir, 'dt_na.dat')
+        dat = datfile.DatFile(dat_path) if os.path.isfile(dat_path) else None
+        input_dat = datfile.DatFile(input_dat_path) if os.path.isfile(input_dat_path) else None
+        log += neg_chem.sync(image, dat, vanilla, input_dat=input_dat)
+        if dat is not None and opened is not None:
+            opened.append(dat)
     on_now = game_options.detect(image)
     for option in game_options.OPTIONS:          # a group's levels: only the one that is on, or one line
         if option.group is None or option.key in on_now:
@@ -85,7 +103,9 @@ def run(output_dir: str = OUTPUT_DIR, on=(), off=(), dry_run: bool = False, inpu
 
 def _run(output_dir, on, off, dry_run, input_dir=None) -> tuple[bytes, bytes, list[str]]:
     """:func:`run`, returning :func:`build`'s ``(current, new, log)`` (a dry run records from it)."""
-    current, data, log = build(output_dir, on, off, input_dir)
+    opened: list = []
+    current, data, log = build(output_dir, on, off, input_dir, opened)
+    dat = opened[0] if opened else None
     if not dry_run and gecko_compat.breaks(current, data) and not gecko_compat.confirm('the game options'):
         raise GameOptionsRunError('cancelled: the game options would break Gecko code compatibility; '
                                       'nothing was written')
@@ -93,7 +113,12 @@ def _run(output_dir, on, off, dry_run, input_dir=None) -> tuple[bytes, bytes, li
     if over and not dry_run and not memory_guard.confirm('the player memory level', over):
         raise GameOptionsRunError('cancelled: a character would not fit the lower player memory; nothing was '
                                   'written')
-    if data != current and not dry_run:
+    if dat is not None and (dat.pending or dat.grown) and not dry_run:
+        try:
+            log += roster_runner.commit(output_dir, data, dat, None)
+        except roster_runner.RosterDevError as exc:
+            raise GameOptionsRunError(str(exc)) from exc
+    elif data != current and not dry_run:
         dol_path = os.path.join(output_dir, 'main.dol')
         tmp = dol_path + '.options_tmp'
         try:

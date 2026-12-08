@@ -425,7 +425,14 @@ scales a sound down from its wave's own level. `sound_volumes.json` (format 1,
 `{"volumes": {name: volume}}`, beside `1_Input`) holds the user's values by
 sound name; a value equal to the stock one drops out. They are written in
 place (nothing moves), at once by the GUI and again on every run. Sounds that
-the voice steps add keep their source's volume. The tabs' **Replace gain**
+the voice steps add keep their source's volume. Both libraries (sound effects
+and volumes) are reset by a run that starts the game files over
+(`Sound/library_reset`, 2026-12-08): an untangle export that finishes without
+errors empties them and writes the `1_Input` archive to
+`3_Output_Dat/sound_NA/MY2.brsar`; a roster run with `--fresh` leaves them out
+of the archive it writes and empties them. Other roster runs (a switch that
+keeps customisations, `--remove`, slot edits) still apply them. Replaced music
+streams and voice packs are not touched. The tabs' **Replace gain**
 (`clips.apply_gain`, ±24 dB) scales the input samples before encoding, which
 is the only way to go louder than stock.
 
@@ -606,6 +613,10 @@ caption and `0x125` for "Substitute", whichever features are on.
 Two spare bytes of the text section's 0x20-byte marker, `0x807B7014` and
 `0x807B7015` (`dol_hammerspace.CUSTOM_CPU_FLAG`), are run-time flags of the
 custom CPU level: zero in the file, written by its match-start hook.
+The next two, `0x807B7016` (`dol_hammerspace.NEG_CHEM_ROW`, u16), hold a
+value in the file: the select layout's resource row of the bad chemistry
+marker (below, "Bad chemistry marker"). `commit` carries it over; sections
+made anew start with 0.
 
 The stock DOL uses 10 of its 18 section slots (T0, T1, D0–D7); T2–T6 and
 D8–D10 are free, and new sections are appended at the file end (`0x716F20`).
@@ -771,6 +782,70 @@ statically from the community Gecko codes, not yet tried in Dolphin):
 Turning either stats option off puts back the rows `ids.extended_table`
 builds from `1_Input`. The stat edit carry sees the changed rows as stat
 edits, as with `no_precharge`.
+
+**Bad chemistry marker** (`neg_chem_display`, Gameplay → Extras "Display
+negative chem on character selects"; our own, no Gecko code; 2026-12-08,
+seen working in Dolphin in and out of matches the same day). Where the game
+draws a note on a character with good chemistry (2) towards the hovered
+one, it also draws a skull on one with bad chemistry (0).
+
+How the stock note is drawn: layout element `0x4A` of dir 119 file 19 (one
+track, five keys, an animation), with the note's resource row written into
+the runtime row slot `0x8071FF78` for that one draw (u16; `0x63` the red
+note of player / team 0, page 1; `0x62` the blue one, page 2; both 21 x 24
+px on the 1024 x 1024 CI4 atlases), then the slot table is reset
+(`0x80006370(0x8071FF78, -1, 0x200)`). Four functions do it, each after
+copying the hovered character's stats row to the stack (`0x8046DD60`) and
+testing its chemistry byte for 2:
+
+| Function | Kind | Hook sites (stock word) |
+|---|---|---|
+| `0x8006785C` | per square | `0x8006797C` (`3803FFFE`), `0x80067A54` (`B01AFF78`) |
+| `0x80079304` | per square | `0x80079504` (`3803FFFE`), `0x800795E0` (`B01AFF78`) |
+| `0x80064DD4` | per cell | `0x80064EB8` (`541ED97E`), `0x80064F18` (`2C1E0000`), `0x80064F80` (`B01DFF78`) |
+| `0x800893F8` | per cell | `0x80089540` (`541ED97E`), `0x80089634` (`2C1E0000`), `0x8008969C` (`B01DFF78`) |
+
+- Per square: a loop over the two players collects those with good
+  chemistry in a stack list (r24, count r29), a second loop draws one note
+  per entry, so a square can show two. The test hook (`addi r0,r3,-2`)
+  appends a bad pair's entry with bit `0x100` set and goes on with the
+  loop's next round; the row hook (`sth r0,-0x88(r26)`) writes the skull's
+  row for such an entry. A square can show a note and a skull.
+- Per cell: the result is one flag in r30. The flag hook (`srwi r30,r0,5`)
+  sets it to 2 for a bad pair; the draw test hook (`cmpwi r30,0`) copies it
+  to r12, because r30 is reused before the row write; the row hook
+  (`sth r0,-0x88(r29)`) writes the skull's row when r12 is 2. The stock
+  "forced note" that follows the flag (byte `+0x2E3` of `*(r13-0xE80)` set
+  and the slot's state byte `+0x2BE + 9 * team + slot` = 5: a note unless
+  the slot is the hovered character) still sets 1, so it wins over a skull.
+- The hooks sit behind the chemistry reads, which the `ids` step's select
+  chemistry stubs replace on a roster with new IDs: r3 holds the value
+  either way. r12 is free at every site (each follows a call) and the
+  per-cell flag hook compares in cr1, as cr0 belongs to the stock branch
+  behind it. `0x800893F8`'s entry is also the bench's hook; the two do not
+  touch.
+- The stubs read the skull's row at `0x807B7016` and do what the stock code
+  does while it is 0.
+
+The picture (`GameOptions/neg_chem.py`): fixed art, gray with a thin red
+outline, the note's 21 x 24 px, on a 24 x 24 RGB5A3 page of its own (never
+a spot on a stock atlas, whose Dolphin texture hash would change) with one
+resource row; the file grows by `0x4B4` bytes. One skull for both players.
+`neg_chem.sync` adds it to every language copy that lacks it (it finds its
+own page by its bytes) and writes the row, the file's next free one, into
+the word: row `0x1E3` on the stock file. Whoever builds the select layout
+anew calls it afterwards: the roster run (last, after the bench carry), the
+bench's runner, the game options' runner, which opens `dt_na.dat` for this
+option and writes both files together. Without a roster and without the
+bench, `sync` moves the stock copies into DAT hammerspace itself and puts
+the record back once the option is off; copies the roster or the bench own
+keep the unused page and row until their next rebuild. Without `dt_na.dat`
+the word is 0 and no skull is drawn. `game_options.remove` carries the word
+through its section rebuild.
+
+`0x80184D40`, `0x801875E4`, `0x80188514` and `0x80188814` read the same
+chemistry byte but draw no note (they set flags and counters; in-match
+lineup code) and are not hooked.
 
 **99-0 tools** (Gameplay → Extras, 2026-10-25; ported statically from the
 community Gecko codes, not yet tried in Dolphin). The score object

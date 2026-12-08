@@ -21,8 +21,8 @@ by the external tool in six RAM dumps).
 Each section starts with a 0x20-byte marker: a 16-byte magic, then the
 section's used length (u32), so a later step can continue allocating where
 the last one stopped; the 12 bytes after it are zero (``CUSTOM_CPU_FLAG``
-uses two of the text marker's at run time). The sections are always the last bytes of the file;
-``commit`` rewrites them and the arena constants together.
+uses two of the text marker's at run time, ``NEG_CHEM_ROW`` two more, which ``commit`` keeps). The sections are
+always the last bytes of the file; ``commit`` rewrites them and the arena constants together.
 
 The bench and custom CPU sections are position-dependent code built for their addresses, so they are built
 after the roster steps, the bench first: a roster run drops them with the other sections (``reset``) and the
@@ -58,6 +58,10 @@ STOCK_ARENA_VALUES = (0x807B6E80, 0x807B4E80)
 # run-time flags of the custom CPU level (``CustomCpu/engine.py``): +0 "this match plays the custom level",
 # +1 "its tables are swapped in". Fixed addresses, so a stub of another feature can test them.
 CUSTOM_CPU_FLAG = TEXT_BASE + 0x14
+# The next two spare bytes hold a value in the file: the select layout's resource row of the bad chemistry
+# marker (u16; ``GameOptions/neg_chem.py`` writes it, the option's stubs read it; 0 = no picture, the stubs then
+# do nothing). ``commit`` carries it over; sections made anew start with 0.
+NEG_CHEM_ROW = TEXT_BASE + 0x16
 
 
 class HammerspaceError(dolfile.DolError):
@@ -224,7 +228,10 @@ class DolHammerspace:
         if self.cpu is not None and self.cpu[0] < dolfile.align_up(self.bench_end):
             raise HammerspaceError('the data section grew into the custom CPU section; deploy the custom CPU '
                                    'level again')
-        self.code.write(TEXT_BASE, _marker(TEXT_MAGIC, len(self.code.blob)))
+        marker = bytearray(_marker(TEXT_MAGIC, len(self.code.blob)))
+        kept = NEG_CHEM_ROW - TEXT_BASE
+        marker[kept:kept + 2] = self.code.blob[kept:kept + 2]
+        self.code.write(TEXT_BASE, bytes(marker))
         self.data.write(DATA_BASE, _marker(DATA_MAGIC, len(self.data.blob)))
         # The sections are the file's tail: drop them (last first, so the file shrinks) and append anew.
         for slot in sorted(_extra_slots(self.image), key=lambda s: s.file_offset, reverse=True):

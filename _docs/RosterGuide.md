@@ -644,7 +644,11 @@ python start.py --load-roster my_roster.sluggiesroster
   character a captain (new characters too) and captain chemistry with
   themselves. Disable those Gecko codes in Dolphin. Only duplicate captains
   adds a code area; the two stats toggles show up as stat edits in the stat
-  editor. Below them, the "99-0 Tools" codes: always away team (your team
+  editor. "Display negative chem on character selects" is the tools' own:
+  where the game shows a note on a character with good chemistry towards
+  the one you hover, it also shows a small skull on a character with bad
+  chemistry. It adds a code area and a small picture to the select screen
+  file of `dt_na.dat`, so Patch Game writes both files. Below them, the "99-0 Tools" codes: always away team (your team
   bats first), 999 runs (your score in three digits on the scoreboard, the
   other team's in one; it turns on always away team too, and adds a code
   area) and unlimited extra innings (up to the 99th; experimental, as the
@@ -994,6 +998,10 @@ filter box narrows the list by name or group. Replaced sounds show blue.
   `effects.json`) and written into `3_Output_Dat/sound_NA/MY2.brsar` at once;
   **Patch Game & copy files** copies it into the game, and every **Patch Game**
   run puts the replacements back into the archive it rebuilds.
+- Starting over resets them: an export with **Untangle Textures** (the
+  All-In-One Export included) and **Inject roster** with **Start fresh**
+  remove every replacement and set volume, so a new batch begins with the
+  game's own sounds. Replaced music and voice packs stay.
 - **Reset** removes the replacement and puts the stock sound back.
 - **Play stock** (replaced rows) plays the original for comparison.
 - A sound's archive group loads into the game's sound memory whole, so keep a
@@ -1037,7 +1045,8 @@ The **Voices**, **Sound FX** and **Music** tabs share these:
   changed. **Set volume** writes it into `3_Output_Dat/sound_NA/MY2.brsar` at
   once (nothing to stage) and keeps it in `sound_volumes.json` in the tool
   folder, so every **Patch Game** run applies it again. Setting the stock value
-  removes the entry. A character voice that copies a stock clip keeps that
+  removes the entry; an untangle export or a **Start fresh** roster injection
+  removes all of them. A character voice that copies a stock clip keeps that
   clip's stock volume.
 - **Replace gain** (toolbar, dB, -24 to +24, default 0) makes the file the next
   **Replace...** encodes louder or quieter: +6 dB about doubles the level, -6 dB

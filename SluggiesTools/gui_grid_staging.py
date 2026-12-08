@@ -353,11 +353,12 @@ class GridStagingMixin:
         self.pending.discard(cid)
         self._pending_changed()
 
-    def config_risks(self, stats_lost=False, stats_reason=gui_grid.STATS_REPLACED):
+    def config_risks(self, stats_lost=False, stats_reason=gui_grid.STATS_REPLACED, sounds_lost=False):
         """Why the current configuration would be lost by an export / roster injection (empty: vanilla, nothing
         pending, or the grid not read yet). ``stats_lost``: every stat edit goes (``stats_reason``: the untangle
         export replaces main.dol, a reset clears them); else only stat edits of new IDs are at risk
-        (``gui_grid.stat_edit_risk``)."""
+        (``gui_grid.stat_edit_risk``). ``sounds_lost``: the run resets the replaced sound effects and the set
+        volumes (``Sound/library_reset``)."""
         risks = []
         state = self.loader.state
         if state is not None and state.get('kind') != 'stock':
@@ -372,13 +373,30 @@ class GridStagingMixin:
             else None                                # a roster run (a reset included) carries them
         if gameplay_risk:
             risks.append(gameplay_risk)
+        sound_risk = self._sound_risk() if sounds_lost else None
+        if sound_risk:
+            risks.append(sound_risk)
         return risks
 
-    def config_guard(self, then, title, action, stats_lost=False, stats_reason=gui_grid.STATS_REPLACED):
+    def _sound_risk(self):
+        """What a run that resets the sound libraries drops, or None when both are empty."""
+        try:
+            from Sound import library_reset
+            effects, volumes = library_reset.library_counts(self.app.root_dir)
+        except Exception:                    # noqa: BLE001 - a guard line must not stop the run
+            return None
+        what = [f'{effects} replaced sound effect{"s" if effects != 1 else ""}'] if effects else []
+        what += [f'{volumes} set sound volume{"s" if volumes != 1 else ""}'] if volumes else []
+        if not what:
+            return None
+        return f'{" and ".join(what)} (Sound FX, Set volume): reset to the game\'s own, the files in _gui are removed.'
+
+    def config_guard(self, then, title, action, stats_lost=False, stats_reason=gui_grid.STATS_REPLACED,
+                     sounds_lost=False):
         """Run ``then``; when the configuration is not vanilla, has pending grid edits or stat edits at risk ask
         first: OK (go on, pending edits are dropped) / Save Configuration (roster pack, then go on) / Cancel.
-        ``stats_lost``, ``stats_reason``: ``config_risks``."""
-        risks = self.config_risks(stats_lost, stats_reason)
+        ``stats_lost``, ``stats_reason``, ``sounds_lost``: ``config_risks``."""
+        risks = self.config_risks(stats_lost, stats_reason, sounds_lost)
         if not risks:
             then()
             return
@@ -386,8 +404,8 @@ class GridStagingMixin:
             return                                   # another dialog is up
         lines = [(f'{action} replaces the current configuration, which would be lost:', gui_grid.TEXT)]
         lines += [(f'  {risk}', gui_grid.WARN) for risk in risks]
-        lines.append(('"Save Configuration" stores the game as it is in a roster pack first (pending edits and '
-                      'stat values are not part of it).', gui_grid.TEXT))
+        lines.append(('"Save Configuration" stores the game as it is in a roster pack first (pending edits, '
+                      'stat values, sound effects and volumes are not part of it).', gui_grid.TEXT))
 
         def proceed():
             self._end_action()

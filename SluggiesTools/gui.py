@@ -157,6 +157,13 @@ def _font_size_for(path):
     return _FONT_SIZE_OPEN_SANS
 
 
+def _resets_sounds(steps) -> bool:
+    """Whether a command chain resets the sound effects and volumes (``Sound/library_reset``): an untangle export
+    or a roster injection that starts fresh."""
+    return any(('--export' in step and '--untangle' in step) or ('--roster' in step and '--fresh' in step)
+               for step in steps if '--dry-run' not in step)
+
+
 class _ProcessJob:
     """Windows job object holding a command and every process it starts (children join their parent's job), so
     Stop ends exactly those. Unlike ``taskkill /T``, which follows recorded parent PIDs, it cannot reach an
@@ -828,14 +835,27 @@ class SluggiesGui:
                                'Remaining steps skipped because a step failed.', _PROMPT_COLOR)
                 self.pending = []
             self._set_busy(False)
-            wrote = gui_grid.chain_writes(self.chain)
+            chain = list(self.chain)
+            wrote = gui_grid.chain_writes(chain)
             # This chain's callback and output are taken here: a chain a button starts from now on has its own.
             callback, self.on_chain_done = self.on_chain_done, None
             output, self.chain_output = ''.join(self.chain_output), []
         if wrote:
             self.grid_tab.request_read()          # the game files may have changed: re-read the grid
+        if _resets_sounds(chain):
+            self._reread_sound_tabs()
         if callback is not None:
             callback(code, output)
+
+    def _reread_sound_tabs(self):
+        """A run reset the sound effects and volumes (``Sound/library_reset``): the sound tabs that were read show
+        the game's own sounds again."""
+        if self.effects_tab.effects is not None:
+            self.effects_tab.refresh()
+        if self.music_tab.tracks is not None:
+            self.music_tab.refresh()
+        if self.sounds_tab.archive is not None:
+            self.sounds_tab.refresh()
 
     def _chain_done(self, code):
         callback, self.on_chain_done = self.on_chain_done, None
@@ -908,7 +928,8 @@ class SluggiesGui:
             self.unpack_panel.build('full')         # shown instead while 1_Input lacks the game files
             with dpg.group(tag=gui_unpack.normal_tag('full')):
                 dpg.add_text('1) Export all models with untangled textures, plus .glb models and animations '
-                             '(overwrites 3_Output_Dat/dt_na.dat and main.dol)')
+                             '(overwrites 3_Output_Dat/dt_na.dat and main.dol, resets replaced sound effects and '
+                             'set volumes)')
                 dpg.add_text('2) Apply the chosen roster preset')
                 dpg.add_text('3) Export the character icons')
                 dpg.add_text('4) Export voices, effects and music into /2_Output_Assets/_SOUNDS '
@@ -936,7 +957,7 @@ class SluggiesGui:
             self.show_console(True)          # a long run: its progress shows in the console
             self.run_chain(steps)
         self._config_guard(start, 'Start the all-in-one export and lose the configuration?',
-                           'The all-in-one export', stats_lost=True)
+                           'The all-in-one export', stats_lost=True, sounds_lost=True)
 
     def _build_export_tab(self):
         with dpg.tab(label='Export 3D', tag='export_tab'):
@@ -950,8 +971,8 @@ class SluggiesGui:
                                           callback=lambda *_: self._export_options())
                 dpg.add_checkbox(label='Also Write .glb files', tag='exp_glb', default_value=True,
                                              callback=lambda *_: self._export_options())
-                dpg.add_checkbox(label='Untangle Textures (overwrites 3_Output_Dat/dt_na.dat and main.dol)', tag='exp_untangle',
-                                 callback=lambda *_: self._export_options())
+                untangle = dpg.add_checkbox(label='Untangle Textures (overwrites 3_Output_Dat/dt_na.dat and main.dol)',
+                                            tag='exp_untangle', callback=lambda *_: self._export_options())
                 keep_stadiums = dpg.add_checkbox(label='Do not untangle stadium textures', tag='exp_keep_stadiums',
                                                  default_value=True, enabled=False, indent=24)
                 icons = dpg.add_checkbox(label='Export Icons', tag='exp_icons', default_value=True)
@@ -961,6 +982,10 @@ class SluggiesGui:
                 dpg.add_checkbox(label='Skip Textures', tag='exp_notex')
                 dpg.add_checkbox(label='Debug (uncompressed .sluggie, byte arrays instead of xz)', tag='exp_debug')
 
+                with dpg.tooltip(untangle):
+                    dpg.add_text('The game files in 3_Output_Dat start over from 1_Input.\nReplaced sound effects and '
+                                 'set volumes (Sound FX, Set volume) are reset to the game\'s own too: their files '
+                                 'in _gui are removed and 3_Output_Dat/sound_NA/MY2.brsar is 1_Input\'s again.')
                 with dpg.tooltip(models):
                     dpg.add_text('Export every 3D model as a .sluggie file (the Blender add-on\'s format) into '
                                  '2_Output_Assets.\nOff: no models are exported; untangling, .glb files and the '
@@ -1030,7 +1055,8 @@ class SluggiesGui:
             fresh = dpg.add_checkbox(label='Start fresh (keep no slot customisations)', tag='roster_fresh')
             with dpg.tooltip(fresh):
                 dpg.add_text('Inject the preset as it is: new IDs lose their models, names and portraits; stock '
-                             'slots keep patched models and stat edits.')
+                             'slots keep patched models and stat edits.\nReplaced sound effects and set volumes '
+                             '(Sound FX, Set volume) are reset to the game\'s own.')
             dpg.add_checkbox(label='Dry run (validate without writing)', tag='roster_dry')
             self._action('Inject roster', self._on_roster, primary=True)
             self._action('Reset to vanilla',
@@ -1079,15 +1105,18 @@ class SluggiesGui:
             self.run_command(*gui_grid.switch_command(path, dry_run=True, fresh=fresh))
         elif fresh:
             self._config_guard(lambda: self.run_command(*gui_grid.switch_command(path, fresh=True)),
-                               'Inject the roster and lose the configuration?', 'Injecting a roster (start fresh)')
+                               'Inject the roster and lose the configuration?', 'Injecting a roster (start fresh)',
+                               sounds_lost=True)
         else:
             self.grid_tab.switch_roster(path)
 
-    def _config_guard(self, then, title, action, stats_lost=False, stats_reason=gui_grid.STATS_REPLACED):
+    def _config_guard(self, then, title, action, stats_lost=False, stats_reason=gui_grid.STATS_REPLACED,
+                      sounds_lost=False):
         """Export / injection replace the game files: asks first when the configuration is not vanilla, the
         grid has pending edits or stat edits are at risk (OK / Save Configuration / Cancel). ``stats_lost``: every
-        stat edit goes (``stats_reason`` says why)."""
-        self.grid_tab.config_guard(then, title, action, stats_lost, stats_reason)
+        stat edit goes (``stats_reason`` says why). ``sounds_lost``: the run resets the replaced sound effects and
+        set volumes."""
+        self.grid_tab.config_guard(then, title, action, stats_lost, stats_reason, sounds_lost)
 
     def _on_close_request(self, *_):
         """The window's close button: while a command runs ask first (closing stops it), then with pending grid

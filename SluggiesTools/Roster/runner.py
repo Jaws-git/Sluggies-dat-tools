@@ -13,6 +13,8 @@ the files in ``3_Output_Dat`` (the normal pipeline's output).
   read -> rebuild) with its portraits in the ``icons`` folder beside it.
 * Game options (``GameOptions/``, menu [8]) that are on before the reset are
   applied again afterwards.
+  The bad chemistry marker's skull goes into the select layout file last
+  (``GameOptions/neg_chem.sync``, after the bench built its part).
 * Gameplay settings (``Gameplay/``: CPU behaviour, star boosts, item odds)
   are read before the reset and written back afterwards (``Gameplay/carry.py``),
   ``--remove`` included.
@@ -40,6 +42,8 @@ the files in ``3_Output_Dat`` (the normal pipeline's output).
   clips, plus the sound effects of ``_gui/Sound_FX/`` (``Sound/effects``, the GUI's
   Sound FX tab) and the volumes of ``_gui/sound_volumes.json`` (``Sound/volumes``,
   the GUI's Set volume buttons). Like the DOL, the output archive never carries an earlier run.
+  ``--reset-sounds`` (a run that starts fresh, ``start.py --roster --config FILE --fresh``) leaves those two
+  libraries out and empties them once the files are written (``Sound/library_reset``).
 """
 
 import argparse
@@ -61,9 +65,9 @@ try:
     from ..Bench import carry as bench_carry
     from ..CustomCpu import carry as custom_cpu_carry
     from ..Dol import dolfile
-    from ..GameOptions import game_options
+    from ..GameOptions import game_options, neg_chem
     from ..Gameplay import carry as gameplay_carry
-    from ..Sound import brsar, effects, volumes
+    from ..Sound import brsar, effects, library_reset, volumes
     from ..StatEditor import bridge, carry
     from . import datfile, derive, manifest, model_dirs, reset, steps
 except ImportError:
@@ -71,9 +75,9 @@ except ImportError:
     from Bench import carry as bench_carry
     from CustomCpu import carry as custom_cpu_carry
     from Dol import dolfile
-    from GameOptions import game_options
+    from GameOptions import game_options, neg_chem
     from Gameplay import carry as gameplay_carry
-    from Sound import brsar, effects, volumes
+    from Sound import brsar, effects, library_reset, volumes
     from StatEditor import bridge, carry
     import datfile
     import derive
@@ -155,9 +159,10 @@ def write_manifest(ctx: steps.RosterContext) -> str:
 
 def run(output_dir: str = OUTPUT_DIR, config_path: str | None = None, remove_only: bool = False,
         dry_run: bool = False, input_dir: str = INPUT_DIR, state_path: str | None = None,
-        keep_stat_edits: bool = False) -> dict:
+        keep_stat_edits: bool = False, reset_sounds: bool = False) -> dict:
     """``state_path``: a derived config (``derive.write``) in place of ``config_path``. ``remove_only`` also clears
-    the stat edits unless ``keep_stat_edits``. ``gecko_break``: the run breaks Gecko code compatibility
+    the stat edits unless ``keep_stat_edits``. ``reset_sounds``: the sound effect and volume libraries are not
+    applied, and emptied after the files are written (``Sound/library_reset``). ``gecko_break``: the run breaks Gecko code compatibility
     (``gecko_compat``); a real run then asks first and raises RosterDevError when the user cancels. A dry run returns the new ``main.dol`` as ``dol_bytes``."""
     icon_dir = clip_dir = None
     if state_path:
@@ -266,6 +271,16 @@ def run(output_dir: str = OUTPUT_DIR, config_path: str | None = None, remove_onl
         log += [f'[custom CPU] {line}' for line in custom_cpu_carry.apply(
             image, dat, custom_cpu, dolfile.DolImage(vanilla), keep)]
         dol_bytes = image.to_bytes()
+    if neg_chem.KEY in options:         # last: the skull takes the next free row of the select layout as built
+        image = dolfile.DolImage(dol_bytes)
+        input_dat_path = os.path.join(input_dir, 'dt_na.dat')
+        try:
+            log += [f'[game options] {line}' for line in neg_chem.sync(
+                image, dat, dolfile.DolImage(vanilla), keep,
+                datfile.DatFile(input_dat_path) if os.path.isfile(input_dat_path) else None)]
+        except game_options.GameOptionError as exc:
+            raise RosterDevError(str(exc)) from exc
+        dol_bytes = image.to_bytes()
     result['dol_sha1'] = hashlib.sha1(dol_bytes).hexdigest()
     result['gecko_break'] = gecko_compat.breaks(current, dol_bytes)
     if dry_run:
@@ -275,10 +290,11 @@ def run(output_dir: str = OUTPUT_DIR, config_path: str | None = None, remove_onl
     if sound is not None:
         voiced = sound_out is not sound
         user_root = os.path.dirname(os.path.abspath(input_dir))
-        sound_out, fx_log = effects.apply_library(sound_out, user_root)
-        log += fx_log
-        sound_out, volume_log = volumes.apply(sound_out, user_root)
-        log += volume_log
+        fx_log = volume_log = []
+        if not reset_sounds:
+            sound_out, fx_log = effects.apply_library(sound_out, user_root)
+            sound_out, volume_log = volumes.apply(sound_out, user_root)
+        log += fx_log + volume_log
         fx_log = fx_log + volume_log
         log.append(f'sound archive: {_display_path(os.path.join(output_dir, SOUND_ARCHIVE))} '
                    + ('rebuilt from 1_Input with the voice edits (character voices, custom clips)' if voiced
@@ -291,6 +307,8 @@ def run(output_dir: str = OUTPUT_DIR, config_path: str | None = None, remove_onl
 
     if not dry_run:
         log += commit(output_dir, dol_bytes, dat, sound_out)
+        if reset_sounds:
+            log += library_reset.clear_libraries(os.path.dirname(os.path.abspath(input_dir)))
     result['log'] = log
     return result
 
@@ -381,13 +399,15 @@ def main(argv=None) -> int:
                         'included (gameplay settings are kept)')
     parser.add_argument('--keep-stat-edits', action='store_true', help='with --remove: carry the stat edits over')
     parser.add_argument('--dry-run', action='store_true', help='run in memory, write nothing')
+    parser.add_argument('--reset-sounds', action='store_true', help='leave the sound effects of _gui/Sound_FX and '
+                        'the volumes of _gui/sound_volumes.json out and empty both libraries')
     parser.add_argument('--output-dir', default=OUTPUT_DIR, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
         if args.keep_stat_edits and not args.remove:
             raise RosterDevError('--keep-stat-edits needs --remove (every other run carries the stat edits)')
         report = run(args.output_dir, args.config, args.remove, args.dry_run, state_path=args.state,
-                     keep_stat_edits=args.keep_stat_edits)
+                     keep_stat_edits=args.keep_stat_edits, reset_sounds=args.reset_sounds)
     except (RuntimeError, ValueError) as exc:     # every step's errors (DolError, config errors, ...)
         slogger.error(str(exc), source=SOURCE)
         return 1

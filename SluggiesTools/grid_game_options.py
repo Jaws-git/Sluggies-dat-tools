@@ -224,6 +224,10 @@ EXTRAS = (
      'Port of "Captains Have Chemistry With Themselves" [LittleCoaks]: the twelve stock captains get good chemistry '
      '(2) with themselves, for teams of duplicates. The stat editor shows the changed values as edits; disabling puts '
      'the stock values back.'),
+    ('neg_chem_display', 'Display negative chem on character selects',
+     'Where the select screens show a note on a character with good chemistry towards the one you hover, they also '
+     'show a skull on a character with bad chemistry. It adds code to main.dol, like CPU vs CPU, and a small picture '
+     'to the select screen file of dt_na.dat.'),
 )
 # The "99-0 Tools" section, below them.
 EXTRAS_99_0 = (

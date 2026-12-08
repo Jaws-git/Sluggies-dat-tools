@@ -192,6 +192,12 @@ class Sim:
             r[d] = (s32(r[a]) * s32(r[b])) & M32
         elif xo == 459:
             r[d] = r[a] // r[b] if r[b] else 0
+        elif xo == 26:                                       # cntlzw
+            r[a] = 32 - r[d].bit_length()
+        elif xo == 104:                                      # neg
+            r[d] = -r[a] & M32
+        elif xo == 824:                                      # srawi (the carry is not modelled)
+            r[a] = (s32(r[d]) >> b) & M32
         elif xo == 444:
             r[a] = r[d] | r[b]
         elif xo == 316:

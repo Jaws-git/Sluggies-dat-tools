@@ -2527,6 +2527,7 @@ GAME_OPTION_TITLES = {'cpu_vs_cpu': 'CPU vs CPU', 'cpu_management': 'CPU vs CPU 
                       'duplicate_characters': 'Duplicate characters', 'duplicate_captains': 'Duplicate captains',
                       'all_captains': 'Every character a captain',
                       'captain_self_chemistry': 'Captain chemistry with themselves',
+                      'neg_chem_display': 'Negative chem on character selects',
                       'always_away': 'Always away team', 'score_999': '999 runs',
                       'extra_innings': 'Unlimited extra innings',
                       **{f'mercy_rule_{r}': f'Mercy rule at {r} runs' for r in MERCY_RULE_LEVELS},

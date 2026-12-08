@@ -813,6 +813,107 @@ DAISY_ROLL_PATCHES = (
 )
 
 
+# ------------------------------------------------ bad chemistry on the select screens
+
+# The select screens draw a note on a character with good chemistry (2) towards the hovered one: layout element
+# 0x4A of dir 119 file 19, with the note's resource row (0x63 red, 0x62 blue) written into the runtime row slot
+# 0x8071FF78 for that one draw. Four functions do it: two per-square ones (a loop collects the players, 0 / 1,
+# with good chemistry in a stack list, a second loop draws one note per list entry) and two per-cell ones (one
+# flag in r30). With the option on, bad chemistry (0) draws too, with the row at
+# ``dol_hammerspace.NEG_CHEM_ROW`` (``neg_chem.sync`` adds the picture to the layout file and writes its row
+# there; while that word is 0 every stub does what the stock code does).
+#
+# The hooks sit behind the chemistry reads, which the roster's ``select_chemistry`` step replaces: r3 holds the
+# value either way. Per-square: a bad pair's list entry carries bit 0x100, and the row write takes the skull's
+# row for such an entry. Per-cell: r30 = 2 for a bad pair (1 = a note; the stock "forced note" case that follows
+# still sets 1), kept in r12 from the draw test to the row write (r30 is reused in between; no call and no
+# other use of r12 there). r12 is free at every site (each follows a call), cr1 is never live there.
+NEG_CHEM_BAD = 0x100                                # per-square list entry: "this player's chemistry is bad"
+NEG_CHEM_SQUARES = (                                # (test site, the loop's next round, row write site)
+    (0x8006797C, 0x8006799C, 0x80067A54),           # 0x8006785C
+    (0x80079504, 0x80079524, 0x800795E0),           # 0x80079304
+)
+NEG_CHEM_CELLS = (                                  # (flag site, draw test site, row write site)
+    (0x80064EB8, 0x80064F18, 0x80064F80),           # 0x80064DD4
+    (0x80089540, 0x80089634, 0x8008969C),           # 0x800893F8
+)
+NEG_CHEM_TEST = 0x3803FFFE                          # addi r0,r3,-2
+NEG_CHEM_SQUARE_ROW = 0xB01AFF78                    # sth r0,-0x88(r26)
+NEG_CHEM_FLAG = 0x541ED97E                          # srwi r30,r0,5
+NEG_CHEM_DRAW = 0x2C1E0000                          # cmpwi r30,0
+NEG_CHEM_CELL_ROW = 0xB01DFF78                      # sth r0,-0x88(r29)
+
+
+def _neg_chem_row(a: Asm, rt) -> Asm:
+    """``rt`` = the skull's resource row (0: none)."""
+    return a.lis(12, ha(dol_hammerspace.NEG_CHEM_ROW)).lhz(rt, lo(dol_hammerspace.NEG_CHEM_ROW), 12)
+
+
+def _neg_chem_square_test(next_round: int):
+    def stub(base: int, site: int) -> Asm:
+        a = Asm(base)                               # r3 = the chemistry, r31 = the player, r24 = the list, r29 = count
+        a.cmpwi(3, 0).bne('stock')
+        _neg_chem_row(a, 12).cmpwi(12, 0).beq('stock')
+        a.ori(0, 31, NEG_CHEM_BAD).stw(0, 0, 24).addi(24, 24, 4).addi(29, 29, 1)
+        a.b(next_round)
+        a.label('stock')
+        a.word(NEG_CHEM_TEST)
+        a.b(site + 4)
+        return a
+    return stub
+
+
+def _neg_chem_square_row(base: int, site: int) -> Asm:
+    a = Asm(base)                                   # r31 = the list entry being drawn, r0 = the note's row
+    a.lwz(12, 0, 31).andi_(12, 12, NEG_CHEM_BAD).beq('stock')
+    _neg_chem_row(a, 0)
+    a.label('stock')
+    a.word(NEG_CHEM_SQUARE_ROW)
+    a.b(site + 4)
+    return a
+
+
+def _neg_chem_cell_flag(base: int, site: int) -> Asm:
+    a = Asm(base)                                   # r3 = the chemistry - 2; cr0 belongs to the stock code
+    a.word(NEG_CHEM_FLAG)
+    a.cmpwi(3, -2, cr=1).bne('back', cr=1)
+    _neg_chem_row(a, 12).cmpwi(12, 0, cr=1).beq('back', cr=1)
+    a.li(30, 2)
+    a.label('back')
+    a.b(site + 4)
+    return a
+
+
+def _neg_chem_cell_draw(base: int, site: int) -> Asm:
+    a = Asm(base)
+    a.mr(12, 30)
+    a.word(NEG_CHEM_DRAW)
+    a.b(site + 4)
+    return a
+
+
+def _neg_chem_cell_row(base: int, site: int) -> Asm:
+    a = Asm(base)                                   # r12 = the flag as the draw test saw it, r0 = the note's row
+    a.cmpwi(12, 2).bne('stock')
+    _neg_chem_row(a, 0)
+    a.label('stock')
+    a.word(NEG_CHEM_CELL_ROW)
+    a.b(site + 4)
+    return a
+
+
+NEG_CHEM_KEY = 'neg_chem_display'
+NEG_CHEM_HOOKS = tuple(
+    hook for test, next_round, row in NEG_CHEM_SQUARES
+    for hook in (Hook(test, NEG_CHEM_TEST, _neg_chem_square_test(next_round)),
+                 Hook(row, NEG_CHEM_SQUARE_ROW, _neg_chem_square_row))
+) + tuple(
+    hook for flag, draw, row in NEG_CHEM_CELLS
+    for hook in (Hook(flag, NEG_CHEM_FLAG, _neg_chem_cell_flag), Hook(draw, NEG_CHEM_DRAW, _neg_chem_cell_draw),
+                 Hook(row, NEG_CHEM_CELL_ROW, _neg_chem_cell_row))
+)
+
+
 OPTIONS = (
     Option('cpu_vs_cpu', 'CPU vs CPU (hold A + Minus on controller 1 while confirming)',
            (Hook(CPU_SITE, CPU_STOCK, _cpu_vs_cpu_stub),)),
@@ -854,6 +955,8 @@ OPTIONS = (
            (Hook(FAST_MOVEMENT_SITE, FAST_MOVEMENT_STOCK, _fast_movement_stub),)),
     Option('all_stars', 'All star players / all MVPs (cheat)', (Hook(STARS_SITE, STARS_STOCK, _all_stars_stub),)),
     Option('all_items', 'Unlock all items (cheat)', (Hook(ITEMS_SITE, ITEMS_STOCK, _all_items_stub),)),
+    Option(NEG_CHEM_KEY, 'Display negative chem on character selects (a skull where the note would be)',
+           NEG_CHEM_HOOKS),
     Option('daisy_night_tables', 'Daisy Cruiser night: the day version\'s breakable tables too (needs the tables in '
            'the night object archive of dt_na.dat)', (), patches=DAISY_PATCHES + DAISY_ROLL_PATCHES),
 ) + tuple(_close_play_option(p) for p in CLOSE_PLAY_LEVELS) \
@@ -1164,6 +1267,7 @@ def remove(image: dolfile.DolImage, keys, vanilla: dolfile.DolImage | None = Non
     custom_cpu = engine.detect(image)       # its section goes with the others: carried like the options
     deployed_bench = bench.detect(image)    # so does the bench's (its files in dt_na.dat stay as they are)
     still_on = [key for key in detect(image) if BY_KEY[key].hooks]     # plain patches don't live in the sections
+    skull_row = image.read(dol_hammerspace.NEG_CHEM_ROW, 2)            # lives in the text section's marker
     for key in still_on:
         _unhook(image, BY_KEY[key])
     if custom_cpu is not None:
@@ -1173,6 +1277,8 @@ def remove(image: dolfile.DolImage, keys, vanilla: dolfile.DolImage | None = Non
     dol_hammerspace.remove_sections(image)
     if still_on:
         apply(image, still_on)
+        if NEG_CHEM_KEY in still_on:
+            image.write(dol_hammerspace.NEG_CHEM_ROW, skull_row)
     if deployed_bench is not None:
         bench.apply_dol(image, deployed_bench.settings, deployed_bench.elements, deployed_bench.message,
                         deployed_bench.owns_layout)
