@@ -117,6 +117,7 @@ PATCH_LABEL = 'Patch Game'
 PATCH_DEPLOY_LABEL = 'Patch Game & copy files'
 DEPLOY_LABEL = 'Deploy patched files to game directory'
 DEPLOY_SETTING = 'deploy_to_game_dir'           # the GUI settings key (``gui_settings``) of that checkbox
+DEPLOY_DEFAULT = True                           # its value until the user ticks / unticks it (no stored setting)
 DEPLOY_ARGS = ('--deploy-game-files',)         # the start.py step that copies the files (deploy_files.py)
 # the game directory, one line; shared with 3_Output_Dat/CopyFilesToGameDir.bat (the same copy, run by hand)
 GAME_DIR_FILE_REL = os.path.join('3_Output_Dat', 'sluggiespath')

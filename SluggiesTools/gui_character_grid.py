@@ -188,7 +188,7 @@ class CharacterGridTab(OptionsTabsMixin, GridTexturesMixin, GridDialogsMixin, Gr
         with dpg.tab(label='Character grid', tag='grid_tab'):
             with dpg.group(horizontal=True):
                 dpg.add_button(label='Refresh', callback=lambda: self.request_read())
-                deploy = bool(self.app.settings.get(gui_grid.DEPLOY_SETTING, False))
+                deploy = bool(self.app.settings.get(gui_grid.DEPLOY_SETTING, gui_grid.DEPLOY_DEFAULT))
                 dpg.add_button(label=gui_grid.patch_label(0, deploy), tag='grid_patch_game', enabled=False,
                                width=PATCH_W, callback=lambda: self._on_patch_game())
                 dpg.bind_item_theme('grid_patch_game', 'primary_theme')
