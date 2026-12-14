@@ -57,7 +57,9 @@ class Pointer:
 
 # -- game functions and data the code calls or reads -------------------------------------------------------------
 MEMCPY, NEW, HEAP = 0x8000626C, 0x80521224, 0x803A57C4
-SET_ENTRY = 0x8006345C             # (entry, id): writes a pick entry's id
+SET_ENTRY = 0x8006345C             # (entry, id): writes a pick entry's id, releases its Mii reference
+SET_MII = 0x8006367C               # (entry, reference pair): the entry takes that Mii (type id, a use more)
+MII_IDS = 0xA44                    # *(r13-0x2C8) + team*0x24 + slot*4 + this: the slot's Mii registry id, -1 none
 RANDOM = 0x80478BB4                # (0, n - 1) -> a random number
 POOL = 0x800721A0                  # (screen, buffer, 0, team) -> the count of characters still free
 TARGET, RANDOM_FILL = 0x8007372C, 0x800722EC
@@ -89,6 +91,8 @@ STATE_RETURN = 0x80134EEC
 DEFENSE_CASE, NOOP_CASE = 0x80134748, 0x80134990
 SUB_CODE = 11                      # the pause menu code of "Substitute" (jump table entry 11, a no-op in stock)
 S3_LT, S3_NE, S3_STORED = 0x80073E34, 0x80073EA4, 0x80073F64
+S3M_LT, S3M_NE, S3M_STORED = 0x80074178, 0x8007428C, 0x800743D8     # the same three in the Mii panel's pick
+MII_PICK_PAIR = 0x24               # that pick's stack frame: the picked Mii's reference pair
 S11_SKIP = 0x8006FD38
 P4_TO = 0x800806B8
 CHALLENGE_INIT = 0x801893E4
@@ -108,6 +112,8 @@ VT_KAO_STOCK = (0x8078E260, 0, DRAW_KAO, 0x800665B0)
 S1 = Hook(0x802C91E0, 0x9421FFD0, 's1')
 S2 = BlSite(0x80073E08, TARGET, 's2')
 S3 = Hook(0x80073E30, 0x40840074, 's3')
+S2_MII = BlSite(0x8007414C, TARGET, 's2')        # the Mii panel's pick (2026-12-14): the same target call
+S3_MII = Hook(0x80074174, 0x40840118, 's3_mii')
 S4 = Hook(0x80071ABC, 0x9421FFD0, 's4')
 S5 = (BlSite(0x8006F5D0, RANDOM_FILL, 's5_reroll'), BlSite(0x8006FC24, RANDOM_FILL, 's5_reroll'))
 S5_KEEP = (0x8006FA58, 0x8006FB44)      # the OK button's Random Fill: left alone
@@ -162,7 +168,7 @@ RETIRED = (S6,)
 
 def sites(n: int) -> list:
     """Every site for a bench of ``n`` slots, in patch order."""
-    out = [S1, S2, S3, S4, *S5, S7, S8, S9, S10, S11, ROSTER_UPDATE, POSITIONS_UPDATE,
+    out = [S1, S2, S3, S2_MII, S3_MII, S4, *S5, S7, S8, S9, S10, S11, ROSTER_UPDATE, POSITIONS_UPDATE,
            P2, P3, P4, P5, *P6, P7, *P8, P9, CARD, CARD_READ,
            M1_COUNT, M1_ID, M2, *M3, M4, M5, M6, *CELL_DRAWS, CELL_BASE, BALLOON,
            Word(BALLOON_BOUND[0], BALLOON_BOUND[1], BALLOON_BOUND[1] + n)]

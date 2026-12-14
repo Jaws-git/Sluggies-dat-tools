@@ -55,7 +55,7 @@ On the Exhibition roster screen each team's row gets N extra slots to the
 right of the nine. A pick once the nine are full lands in the first free
 bench slot (your own team's, then a CPU team's). Rules:
 
-- never the captain, never a Mii;
+- never the captain;
 - the two **Random** buttons re-roll the bench too; the OK button's Random
   Fill leaves it alone (so a team may play without a bench);
 - **A on a bench slot** with nothing held takes that player off the bench
@@ -111,7 +111,8 @@ Pause menu:
 
 A player who came out cannot come back in (his bench cell turns dark). Never
 the captain (except a pinch hitter for the DH while the DH bats for the
-captain), never a Mii. After OK the changed players' models reload before
+captain). Miis substitute like everyone else. After OK the changed players'
+models reload before
 play goes on.
 
 ## CPU vs CPU and management

@@ -1,0 +1,45 @@
+<head>
+    <link rel="stylesheet" type="text/css" href="style.css" />
+</head>
+<body>
+    <h1>Quantization</h1>
+    <p>Quantization is used to store floats using less space. An array of quantized data will be accompanied by a byte describing the quantization. The high nibble of the quantization byte tells you the data type, and the low nibble gives you a value to divide each value by.</p>
+    <pre><code>format = quantization >> 4
+divisor = 1 << (quantization & 0b1111)</code></pre>
+<p>The observed formats in Sluggers data are:</p>
+<table>
+    <tr>
+        <th>Format</th>
+        <th>Data type</th>
+        <th>Byte size</th>
+    </tr>
+    <tr>
+        <td>0</td>
+        <td>s16</td>
+        <td>2</td>
+    </tr>
+    <tr>
+        <td>3</td>
+        <td>s16</td>
+        <td>2</td>
+    </tr>
+    <tr>
+        <td>4</td>
+        <td>float</td>
+        <td>4</td>
+    </tr>
+    <tr>
+        <td>7</td>
+        <td>float</td>
+        <td>4</td>
+    </tr>
+    <tr>
+        <td>0xa</td>
+        <td>float</td>
+        <td>4</td>
+    </tr>
+</table>
+<p>The theoretical GX table (1=float, 2=u16, 3=s16, 4=u8, 5=s8) does not match what's observed. In practice, format 4 is float (not u8), and formats 7 and 0xa also appear as floats. Any unrecognised format should be treated as float.</p>
+<p>The byte is read per array at runtime, so every array can use its own format. Color arrays are an exception to this table: quantization 48 on a color array is 2-byte RGBA4444 (see <a href="vertex_section.html">Mesh Data Section</a>).</p>
+<p><strong>Float arrays in the exported models</strong> (survey of all 1,588 exported models, 2026-11-26): every 4-byte array uses quantization <code>0x40</code> (float32, divisor 1). About 240 stadium submeshes store float32 positions: every stadium except Mario Stadium, the Bowser Jr. Playroom and <code>sta02c</code>, which use s16 (<code>0x54</code>). Mario Stadium, the Bowser Jr. Playroom, <code>sta02c</code> and Bowser Castle store float32 UVs, as do a few objects in dirs 137 and 142. No model stores float normals, and none of the float meshes has facial poses. A rigid rebuild keeps a float32 donor's format: positions and UVs are written as float32, with no <code>VertexBufferQuantizeInfo</code>. Vertex-count edits rebuilt this way worked on a Yoshi Park mesh (float positions) and a Mario Stadium mesh (float UVs) (Dolphin, 2026-11-26). Body rebuilds still write s16 positions only.</p>
+</body>

@@ -752,6 +752,19 @@ class RunnerTests(unittest.TestCase):
         with open(self.dol_path, 'rb') as f:
             self.assertEqual(f.read(), self.original)
 
+    def test_team_picker_survives_roster_runs_with_an_empty_block(self):
+        from SluggiesTools.AutoPicker import block, code
+        options_runner.run(self.tmp, on=[go.TEAM_PICKER_KEY])
+        for kwargs in (dict(config_path=self.config), dict(remove_only=True)):
+            roster_runner.run(self.tmp, input_dir=self.input_dir, **kwargs)
+            image = self.image()
+            self.assertEqual(go.detect(image), [go.TEAM_PICKER_KEY])
+            self.assertEqual(image.read(code.block_address(image.u32), block.SIZE), block.empty())
+        options_runner.run(self.tmp, off=[go.TEAM_PICKER_KEY])
+        roster_runner.run(self.tmp, remove_only=True, input_dir=self.input_dir)
+        with open(self.dol_path, 'rb') as f:
+            self.assertEqual(f.read(), self.original)
+
     def test_a_group_logs_one_line(self):
         log = options_runner.run(self.tmp, on=['cpu_vs_cpu'])
         self.assertIn('close_play: off (every level)', log)

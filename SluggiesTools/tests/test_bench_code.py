@@ -57,7 +57,8 @@ class Machine:
                     s.r[3] = result(s) if callable(result) else result
                 s.r[0] = s.r[11] = s.r[12] = 0xDEAD          # a call clobbers the volatile registers
             return fn
-        sim.calls[H.SET_ENTRY] = record('set_entry', write=lambda s: s.w16(s.r[3], s.r[4]))
+        sim.calls[H.SET_ENTRY] = record('set_entry', write=self._set_entry)
+        sim.calls[H.SET_MII] = record('set_mii', write=self._set_mii)
         sim.calls[H.RECORD] = record('record', write=self._build_record)
         sim.calls[H.RANDOM] = record('random', result=lambda s: self.random)
         sim.calls[H.SOUND] = record('sound')
@@ -68,6 +69,19 @@ class Machine:
         sim.calls[H.CAPTAIN] = record('captain', result=lambda s: self.captain)
         sim.calls[H.MAX_STAMINA] = record('max_stamina', result=lambda s: 100 + s.r[4])
         self.captain = 0x7F
+        self.mii_type = 0x4D
+
+    def _set_entry(self, s):
+        """``CMemberSlot::Set``: the id; the entry's Mii reference is released and cleared."""
+        s.w16(s.r[3], s.r[4])
+        s.w32(s.r[3] + 4, 0)
+        s.w32(s.r[3] + 8, 0)
+
+    def _set_mii(self, s):
+        """The Mii variant: the entry takes the reference pair at r4 (the type id comes from the registry)."""
+        s.w16(s.r[3], self.mii_type)
+        s.w32(s.r[3] + 4, s.u32(s.r[4]))
+        s.w32(s.r[3] + 8, s.u32(s.r[4] + 4))
 
     def _build_record(self, s):
         s.w16(s.r[4], s.r[5])
@@ -293,8 +307,9 @@ class RosterScreenTests(unittest.TestCase):
         self.assertEqual(hits, [0x80630000, 0x80630100])
         self.assertEqual(m.bench(0), [0x10, 0x12, -1])
         self.assertEqual([m.sim.u8(m.fake(0, k) + 0xD) for k in range(3)], [1, 1, 0])
-        self.assertEqual(names(m.calls), ['sound'])
-        self.assertEqual(m.calls[0][1][2], H.SOUND_CANCEL)
+        self.assertEqual(names(m.calls), ['set_entry', 'sound'])         # his Mii reference (if any) released
+        self.assertEqual(m.calls[0][1][:2], (m.fake(0, 1), 0xFFFFFFFF))
+        self.assertEqual(m.calls[1][1][2], H.SOUND_CANCEL)
         # the other team's bench only when it is a CPU's
         m.set_bench(1, [0x20])
         result, hits = self.take(m, 0, 3)

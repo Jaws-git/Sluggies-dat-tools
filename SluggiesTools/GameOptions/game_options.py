@@ -38,11 +38,13 @@ try:
     from ..Dol import dolfile, inventory, relocate
     from ..Dol.ppc import Asm, branch_target, ha, lo, one
     from ..Roster import dol_hammerspace, ids
+    from ..AutoPicker import code as picker_code
 except ImportError:
     from Dol import dolfile, inventory, relocate
     from Dol.ppc import Asm, branch_target, ha, lo, one
     import dol_hammerspace
     import ids
+    from AutoPicker import code as picker_code
 
 
 class GameOptionError(dolfile.DolError):
@@ -53,7 +55,8 @@ class GameOptionError(dolfile.DolError):
 class Hook:
     site: int
     stock: int
-    stub: Callable[[int, int], Asm]   # (stub address, site) -> the stub; it ends by branching to site + 4
+    stub: Callable[[int, int], Asm] | None   # (stub address, site) -> the stub; it ends by branching to site + 4
+    label: str = ''                   # with ``Option.code`` (stub None): the label of the blob the site branches to
 
 
 @dataclass(frozen=True)
@@ -97,6 +100,9 @@ class Option:
     floors: tuple[Floor, ...] = ()
     values: tuple[RowValue, ...] = ()
     bytes_: tuple[RowByte, ...] = ()
+    # One blob for all the option's hooks instead of a stub per hook: (address) -> the Asm, whose labels the hooks
+    # name (code that shares data, e.g. the team picker's parameter block).
+    code: Callable[[int], Asm] | None = None
 
 
 # ---------------------------------------------------------------- CPU vs CPU
@@ -903,6 +909,9 @@ def _neg_chem_cell_row(base: int, site: int) -> Asm:
 
 
 NEG_CHEM_KEY = 'neg_chem_display'
+# The integrated auto team picker (``AutoPicker/code.py``): eight sites into one blob that starts with the parameter
+# block. The block is empty in main.dol; nothing happens until the tool arms it in Dolphin's RAM.
+TEAM_PICKER_KEY = 'team_picker'
 NEG_CHEM_HOOKS = tuple(
     hook for test, next_round, row in NEG_CHEM_SQUARES
     for hook in (Hook(test, NEG_CHEM_TEST, _neg_chem_square_test(next_round)),
@@ -923,6 +932,8 @@ OPTIONS = (
             Hook(STATE_SITE, STATE_STOCK, _defense_change_stub))),
     Option('autopicker', 'Team autopicker (the MSS-AutoTeam Gecko code, in main.dol)', (),
            patches=AUTOPICKER_PATCHES),
+    Option(TEAM_PICKER_KEY, 'Auto team picker (resident hooks; Sluggies Tools sends the matchup in Dolphin)',
+           tuple(Hook(s.site, s.stock, None, s.label) for s in picker_code.SITES), code=picker_code.code),
     Option('triple_take', 'Triple take replays of CPU home runs (CPU vs CPU)', (), patches=TRIPLE_TAKE_PATCHES),
     Option('strikeout_camera', 'Dynamic strikeout camera (CPU vs CPU)', (), patches=STRIKEOUT_CAMERA_PATCHES),
     Option('outfield_dives', 'CPU fielders dive and jump in the outfield', (), patches=OUTFIELD_DIVE_PATCHES),
@@ -984,6 +995,24 @@ def _stub_current(image: dolfile.DolImage, hook: Hook) -> bool:
     target = branch_target(image.u32(hook.site), hook.site)
     expected = hook.stub(target, hook.site).assemble()
     return image.is_mapped(target, len(expected)) and image.read(target, len(expected)) == expected
+
+
+def _code_base(image: dolfile.DolImage, option: Option) -> int:
+    """Where a blob option's code is, from its first hook's branch."""
+    first = option.hooks[0]
+    probe = option.code(dol_hammerspace.TEXT_BASE)
+    return branch_target(image.u32(first.site), first.site) - (probe.labels[first.label] - dol_hammerspace.TEXT_BASE)
+
+
+def _current(image: dolfile.DolImage, option: Option) -> bool:
+    """Every hook of the option leads to what this version of the tool would write."""
+    if option.code is None:
+        return all(_stub_current(image, h) for h in option.hooks)
+    base = _code_base(image, option)
+    asm = option.code(base)
+    expected = asm.assemble()
+    return (image.is_mapped(base, len(expected)) and image.read(base, len(expected)) == expected
+            and all(branch_target(image.u32(h.site), h.site) == asm.labels[h.label] for h in option.hooks))
 
 
 def _patched(image: dolfile.DolImage, patch: Patch) -> bool:
@@ -1094,7 +1123,7 @@ def is_on(image: dolfile.DolImage, key: str) -> bool:
     if not all(_byte_set(image, b) for b in option.bytes_):
         return False
     if option.group:    # the sites are shared: the stub there tells which option of the group it is
-        return all(_hooked(image, h) and _stub_current(image, h) for h in option.hooks)
+        return all(_hooked(image, h) for h in option.hooks) and _current(image, option)
     return all(_hooked(image, h) for h in option.hooks)
 
 
@@ -1154,7 +1183,7 @@ def apply(image: dolfile.DolImage, keys) -> list[str]:
                 _unhook(image, BY_KEY[other])
                 log.append(f'{BY_KEY[other].title}: off (replaced)')
         if is_on(image, key):
-            if all(_stub_current(image, h) for h in option.hooks):
+            if _current(image, option):
                 log.append(f'{option.title}: already on')
                 continue
             # Written by an older version: hook it again with the current stub (the old one stays
@@ -1168,7 +1197,14 @@ def apply(image: dolfile.DolImage, keys) -> list[str]:
     # only options with stubs need the DOL hammerspace; plain patches keep the stock memory layout
     hs = dol_hammerspace.DolHammerspace.open_or_create(image) if any(o.hooks for o in todo) else None
     for option in todo:
-        for h in option.hooks:
+        if option.code is not None:
+            at = hs.code.here + (-hs.code.here % 4)
+            asm = option.code(at)
+            if hs.code.put(asm.assemble(), 4) != at:
+                raise GameOptionError(f'{option.title}: code placement moved')
+            for h in option.hooks:
+                image.write_word(h.site, one(h.site, lambda a, t=asm.labels[h.label]: a.b(t)))
+        for h in option.hooks if option.code is None else ():
             at = hs.code.here + (-hs.code.here % 4)
             if hs.code.put(h.stub(at, h.site).assemble(), 4) != at:
                 raise GameOptionError(f'{option.title}: stub placement moved')

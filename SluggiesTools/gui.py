@@ -56,6 +56,7 @@ import dearpygui.dearpygui as dpg
 import file_drop
 import gui_character_grid
 import gui_custom_cpu
+import gui_team_picker
 import gui_sounds
 import gui_effects
 import gui_chemistry
@@ -315,6 +316,7 @@ class SluggiesGui:
         self.stat_tab = stat_editor_tab.StatEditorTab(self)
         self.gameplay_tab = gui_gameplay.GameplayTab(self)
         self.custom_cpu_tab = gui_custom_cpu.CustomCpuTab(self)
+        self.team_picker_tab = gui_team_picker.TeamPickerTab(self)
         self.sounds_tab = gui_sounds.SoundsTab(self)
         self.effects_tab = gui_effects.EffectsTab(self)
         self.music_tab = gui_music.MusicTab(self)
@@ -1210,6 +1212,8 @@ class SluggiesGui:
             self.stat_tab.refresh()
         if dpg.get_item_alias(tab) == 'custom_cpu_tab':
             self.custom_cpu_tab.refresh()
+        if dpg.get_item_alias(tab) == 'team_picker_tab':
+            self.team_picker_tab.on_open()
 
     def _on_send(self, *_):
         text = dpg.get_value('stdin_field')
@@ -1258,6 +1262,7 @@ class SluggiesGui:
                 self.stat_tab.build()
                 self.gameplay_tab.build()
                 self.custom_cpu_tab.build()
+                self.team_picker_tab.build()
                 self.sounds_tab.build()
                 self.effects_tab.build()
                 self.music_tab.build()
@@ -1319,11 +1324,13 @@ class SluggiesGui:
                 self._guarded('The gameplay tab failed', self.gameplay_tab.tick)
                 self._guarded('The chemistry tab failed', self.chemistry_tab.tick)
                 self._guarded('The custom CPU tab failed', self.custom_cpu_tab.tick)
+                self._guarded('The team picker tab failed', self.team_picker_tab.tick)
                 self._guarded('A notification failed', self.toast.tick)
                 dpg.render_dearpygui_frame()
         finally:
             self.stop_command()                    # never leave a patch running unattended
             self._guarded('Stopping the grid reader failed', self.grid_tab.stop_reader)
+            self._guarded('Stopping the team picker failed', self.team_picker_tab.stop)
             dpg.destroy_context()
 
 

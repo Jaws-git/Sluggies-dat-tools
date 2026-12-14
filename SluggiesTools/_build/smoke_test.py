@@ -29,6 +29,7 @@ COMMANDS = (
     (('--apply-stat-edits', 'stats:smoke_test_missing.json', '--dry-run'), None, (0, 1)),   # StatEditor/
     (('--save-roster', 'smoke_test.sluggiesroster'), None, (0, 1)),   # Roster/ packs
     (('--patch', 'smoke_test_missing.sluggie'), None, (0, 1)),    # model lookup, texture_helper
+    (('--team-picker', 'check'), None, (0, 1)),                   # AutoPicker/: ctypes, winreg, configparser
 )
 BROKEN = ('Traceback (most recent call last)', 'ModuleNotFoundError', 'ImportError', 'No module named')
 

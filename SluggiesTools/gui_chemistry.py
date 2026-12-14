@@ -630,7 +630,7 @@ class ChemistryTab:
             self._zoom_drawn = zoom
             size = FONT * zoom
             for _picture, _tint, label in self.node_items.values():
-                dpg.configure_item(label, size=max(size, 1), show=size >= 7)
+                dpg.configure_item(label, size=float(max(size, 1)), show=bool(size >= 7))   # plain types: DPG refused a non-bool here (2026-12-14)
             if self.back and dpg.does_item_exist(self.back[2]):
                 dpg.configure_item(self.back[2], size=max(size, 1))
 

@@ -31,6 +31,9 @@ Data block (``Layout.<field>`` = offset):
   DHDX, BASEDX, SLOT10DX, NUMDX   f32 label offsets
   BASETXT          3 x 8: "1B" / "2B" / "3B" in the message encoding
   SLOT10W          2 widget pointers (the 10th order slot)
+  BMII             2N s32: the bench slots' Mii registry ids (-1 no Mii), the bench's part of the game's
+                   per-slot table (``hooks.MII_IDS``); S8 fills it, M11 and ``dh_sync`` keep it with the records
+  MIIH             (9 + N) x 8: the defense screen's Mii handles by record source ({flag 1, registry id}; M5)
 """
 
 import struct
@@ -125,6 +128,8 @@ class Layout:
         put('SLOT10DX', 4, 4)
         put('NUMDX', 4, 4)
         put('CLS', self.index_end)                       # cursor index -> (team << 4) | kind, 0xFF other
+        put('BMII', 4 * 2 * n, 4)
+        put('MIIH', 8 * (9 + n), 4)
         self.size = at + (-at % 32)
 
     # -- derived constants -------------------------------------------------------------------------------------
@@ -228,4 +233,7 @@ def initial_data(lay: Layout, menu_stock: tuple, msg: int, sub_code: int, vt_sto
         words = vt_stock[kind]
         struct.pack_into('>4I', blob, lay.VT + 0x10 * i, words[0], 0, draw[kind], words[3])
     blob[lay.CLS:lay.CLS + lay.index_end] = lay.classify_table()
+    struct.pack_into(f'>{2 * lay.n}i', blob, lay.BMII, *[-1] * (2 * lay.n))
+    for i in range(9 + lay.n):
+        struct.pack_into('>Ii', blob, lay.MIIH + 8 * i, 0x01000000, -1)
     return bytes(blob)

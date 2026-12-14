@@ -30,7 +30,10 @@ class GridStagingMixin:
         self._draw_popups()
         self.set_busy(self.app.busy)
         for callback in self.on_pending_changed:
-            callback()
+            try:
+                callback()
+            except Exception:                # another tab's redraw must not stop the caller (Patch Game's deploy)
+                self.app._report_exception('A tab failed to refresh after the pending edits changed')
 
     def _prune_staged_clips(self):
         """Delete staged clips (``_gui/slot/staged_clips``) that no pending edit uses any more."""

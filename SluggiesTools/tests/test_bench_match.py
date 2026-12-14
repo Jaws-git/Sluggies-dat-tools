@@ -42,6 +42,8 @@ class Match(Machine):
             at = ENTRIES + 0x10 * slot                       # the screen's entries: slot = position
             s.w16(at, 0x10 + slot)
             s.w8(at + 0xC, slot)
+        for i in range(18):                                  # the game's per-slot Mii registry ids: none
+            s.w32(RECORDS + H.MII_IDS + 4 * i, 0xFFFFFFFF)
         s.w32(SCREEN + 0x24, ENTRIES)
         s.w32(SCREEN + 0x88, 0)
         s.w32(SCREEN + 0x8C, 0xFFFFFFFF)
@@ -278,8 +280,6 @@ class SwapTests(unittest.TestCase):
         m = Match(4, team=1)
         self.assertEqual(m.a_press(3 + 2, held=BENCH_CELL + 1), 0)            # the captain's slot
         self.assertEqual(m.a_press(BENCH_CELL + 1, held=3 + 2), 0)
-        m.sim.w16(ENTRIES + 0x10 * 6, 0x55)                                  # a Mii at LF
-        self.assertEqual(m.a_press(6 + 2, held=BENCH_CELL + 1), 0)
         m.sim.w8(D + m.lay.OUT + m.lay.n * 1 + 2, 1)                        # bench 2 already came out
         self.assertEqual(m.a_press(5 + 2, held=BENCH_CELL + 2), 0)
         self.assertEqual(m.a_press(5 + 2, held=BENCH_CELL + 1), 1)

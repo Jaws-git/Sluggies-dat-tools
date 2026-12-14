@@ -148,13 +148,13 @@ class DhSlotTests(unittest.TestCase):
         m.run('dh_slot', r3=PICK[0], r4=0)
         self.assertEqual(m.sim.r[3] & 0xFFFFFFFF, 0xFFFFFFFF)
         m.sim.w16(D + m.lay.DHSEL, layout.DH_PITCHER)
-        m.set_bench(0, [0x50])                                               # a Mii DH: none
+        m.set_bench(0, [0x50])                                               # a Mii DH bats like anyone
         m.run('dh_slot', r3=PICK[0], r4=0)
-        self.assertEqual(m.sim.r[3] & 0xFFFFFFFF, 0xFFFFFFFF)
+        self.assertEqual(m.sim.r[3], 1)
         m.set_bench(0, [0x40])
-        m.pick_list(0, [1, 0x60, 3, 4, 5, 6, 7, 8, 9], positions=[3, 0, 1, 2, 4, 5, 6, 7, 8])   # a Mii pitcher
+        m.pick_list(0, [1, 0x60, 3, 4, 5, 6, 7, 8, 9], positions=[3, 0, 1, 2, 4, 5, 6, 7, 8])   # a Mii pitcher sits
         m.run('dh_slot', r3=PICK[0], r4=0)
-        self.assertEqual(m.sim.r[3] & 0xFFFFFFFF, 0xFFFFFFFF)
+        self.assertEqual(m.sim.r[3], 1)
 
 
 class SwapTests(unittest.TestCase):
@@ -182,7 +182,7 @@ class SwapTests(unittest.TestCase):
         self.assertEqual(m.entry(0, 5), (0x41, 1))
         self.assertEqual(m.bench_entry(0, 1), (0x15, 0))
         self.assertEqual(m.held(0), -1)
-        self.assertEqual(names(m.calls), ['pre_entry', 'captain', 'set_entry', 'set_entry', 'changed', 'set_entry'])
+        self.assertEqual(names(m.calls), ['pre_entry', 'captain', 'changed', 'set_entry'])
         self.assertEqual(m.calls[-1][1][:2], (SCREEN + 0x16C, 0xFFFFFFFF))   # the held icon cleared
         # the other way round: a bench player held, dropped on an order slot
         self.assertEqual(m.p5(0, m.order_index(0, 2), held=m.bench_index(0, 1)), 1)
@@ -192,17 +192,12 @@ class SwapTests(unittest.TestCase):
         self.assertEqual((m.entry(0, 3), m.bench_entry(0, 0)), ((0x13, 0), (0x40, 0)))
         self.assertEqual(m.dhsel(0), 0x13)
 
-    def test_captains_and_miis_never_move(self):
+    def test_the_captain_never_moves(self):
         m = Screen(3)
         m.set_bench(0, [0x40])
         m.captain = 0x15
         self.assertEqual(m.p5(0, m.bench_index(0, 0), held=m.field_index(0, 5)), 0)
         self.assertEqual((m.entry(0, 5), m.bench_entry(0, 0)), ((0x15, 0), (0x40, 0)))
-        m.captain = 0x7F
-        m.pick_list(0, [0x10, 0x11, 0x12, 0x13, 0x14, 0x50, 0x16, 0x17, 0x18])
-        self.assertEqual(m.p5(0, m.bench_index(0, 0), held=m.field_index(0, 5)), 0)      # a Mii fielder
-        m.set_bench(0, [0x60])
-        self.assertEqual(m.p5(0, m.bench_index(0, 0), held=m.field_index(0, 4)), 0)      # a Mii on the bench
 
     def test_bench_to_bench(self):
         m = Screen(3)
@@ -244,7 +239,7 @@ class SwapTests(unittest.TestCase):
         # dropping the sitter onto the DH's own cell: no DH (the DH sits)
         self.assertEqual(m.p5(0, m.lay.slot10, held=m.bench_index(0, 0)), 1)
         self.assertEqual(m.dhsel(0), layout.DH_OFF)
-        # the DH cell is refused as a target for the 10th slot while it holds a Mii
+        # a bench player dropped on the 10th slot comes in for the sitter
         m.set_bench(0, [0x40, 0x41])
         m.sim.w16(D + m.lay.DHSEL, layout.DH_PITCHER)
         self.assertEqual(m.p5(0, m.lay.slot10, held=m.bench_index(0, 1)), 1)   # bench 1 into the 10th slot

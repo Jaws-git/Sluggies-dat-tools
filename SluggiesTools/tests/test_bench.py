@@ -83,6 +83,7 @@ class HookTableTests(unittest.TestCase):
             self.assertTrue(all(a % 4 == 0 and 0x80000000 <= a < 0x80800000 for a in addresses))
             self.assertEqual(len(table), len(hooks.sites(1)))
         self.assertEqual(hooks.S2.stock, 0x4BFFF925)                       # bl 0x8007372C at 0x80073E08
+        self.assertEqual(hooks.S2_MII.stock, 0x4BFFF5E1)                   # the same call at 0x8007414C
         self.assertEqual(hooks.M11.stock, 0x4BFFFC91)
         self.assertEqual(hooks.P4.new, 0x40800174)                          # bge 0x800806B8 at 0x80080544
         bounds = {s.site: s for s in hooks.sites(7) if isinstance(s, hooks.Word)}
@@ -92,7 +93,7 @@ class HookTableTests(unittest.TestCase):
 
     def test_every_label_the_table_needs_is_named_once_per_kind(self):
         labels = hooks.labels_needed()
-        for name in ('s1', 's2', 's3', 's4', 's5_reroll', 's7', 's8', 's9', 's10', 's11', 'r_on', 'r_off',
+        for name in ('s1', 's2', 's3', 's3_mii', 's4', 's5_reroll', 's7', 's8', 's9', 's10', 's11', 'r_on', 'r_off',
                      'p2', 'p3', 'p5', 'p6_up', 'p6_down', 'p6_side', 'p7', 'p8_base', 'p8_kao', 'p9', 'card',
                      'card_read', 'm1_count', 'm1_id', 'm2', 'm3_def', 'm3_sub', 'm4', 'm5', 'm6', 'm7_0', 'm7_1',
                      'm7_2', 'm7_3', 'm7_base', 'balloon', 'm8_v', 'm8_h', 'm9', 'm10', 'm11', 'm12', 'h1', 'h2',

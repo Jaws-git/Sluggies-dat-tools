@@ -70,6 +70,7 @@ ROSTER_SLOT_EXPORT_SCRIPT = os.path.join(TOOLS_DIR, 'Roster', 'slot_export.py')
 ROSTER_SLOT_ZIP_SCRIPT = os.path.join(TOOLS_DIR, 'Roster', 'slot_zip.py')
 ROSTER_SWITCH_SCRIPT = os.path.join(TOOLS_DIR, 'Roster', 'switch_cli.py')
 ROSTER_AUTOPICKER_SCRIPT = os.path.join(TOOLS_DIR, 'Roster', 'autopicker_export.py')
+TEAM_PICKER_SCRIPT = os.path.join(TOOLS_DIR, 'AutoPicker', 'cli.py')
 PACK_PLAN_FILE = os.path.join(ROOT_DIR, '_gui', 'pack', 'plan.json')
 SWITCH_PLAN_FILE = os.path.join(ROOT_DIR, '_gui', 'switch', 'plan.json')
 SLOT_PLAN_FILE = os.path.join(ROOT_DIR, '_gui', 'slot', 'plan.json')
@@ -308,6 +309,18 @@ def run_export_autopicker(path):
     (Roster/autopicker_export.py); the game files are only read."""
     cmd = python_script_command(ROSTER_AUTOPICKER_SCRIPT, '--out', os.path.abspath(path))
     return subprocess.run(cmd, cwd=TOOLS_DIR).returncode == 0
+
+
+def run_team_picker(action, settings=None):
+    """The auto team picker (AutoPicker/cli.py): check or send a match to the game running in Dolphin, listen for
+    the hotkey, or write the example files. The game files are only read."""
+    cmd = python_script_command(TEAM_PICKER_SCRIPT, action)
+    if settings:
+        cmd += ['--settings', os.path.abspath(settings)]
+    try:
+        return subprocess.run(cmd, cwd=TOOLS_DIR).returncode == 0
+    except KeyboardInterrupt:        # listen ends with Ctrl+C, which reaches both processes
+        return True
 
 
 def self_command(*args):
@@ -755,6 +768,7 @@ MODES = (
     Mode('roster_state', lambda a: run_roster_state(derive=a.roster_derive)),
     Mode('roster_derive', lambda a: run_roster_state(derive=a.roster_derive)),
     Mode('export_autopicker', lambda a: run_export_autopicker(a.export_autopicker)),
+    Mode('team_picker', lambda a: run_team_picker(a.team_picker, a.picker_settings)),
     Mode('game_options', lambda a: run_game_options(on=a.on, off=a.off, dry_run=a.dry_run), dry_run=True,
          memory=lambda a: bool(a.on or a.off)),
     Mode('stat_bridge_export', lambda a: run_stat_bridge_export(a.stat_bridge_export, focus=a.focus)),
@@ -918,6 +932,7 @@ def parse_args():
     mode.add_argument('--roster-state', action='store_true', help='read the draft grid from 3_Output_Dat into _gui/roster_state.json (used by the GUI)')
     mode.add_argument('--roster-derive', action='store_true', help='write the roster config that rebuilds 3_Output_Dat as it is into _gui/derived (read -> rebuild; then --roster --state)')
     mode.add_argument('--export-autopicker', metavar='FILE', help="write the MSS-AutoTeam autopicker's characters.json (one name per character ID that 3_Output_Dat offers; put it next to its options.json) to FILE")
+    mode.add_argument('--team-picker', choices=('example', 'check', 'send', 'listen'), help="auto team picker (needs the game option team_picker in the deployed game, running in Dolphin on the main menu): example writes an example team file and settings into _gui/team_picker; check runs the start check; send checks and sends the match, the menus then pass by themselves up to the Begin Screen; listen sends it each time the settings' hotkey is pressed in Dolphin (Ctrl+C ends)")
     mode.add_argument('--game-options', action='store_true', help='show or change game options (CPU vs CPU, ...) in 3_Output_Dat/main.dol; use with --on/--off')
     mode.add_argument('--stat-bridge-export', metavar='FILE', help="write the Sluggers Stat Editor's bridge file (where 3_Output_Dat/main.dol keeps every stat table, the characters, the baseline values) to FILE")
     mode.add_argument('--apply-stat-edits', nargs='+', metavar='FILE', help="write the Sluggers Stat Editor's edit files (stat_edits.json from Bridge Mode; several: in order, a later one wins) into 3_Output_Dat/main.dol; refused unless made from this main.dol; an item reset:0xNN clears that character's stat edits at its place in the order, chemistry:FILE sets the pairs of a chemistry file, stats:FILE the values of a stat values file (the Stat Editor tab's; no main.dol check) (with --dry-run: list the changes only)")
@@ -947,6 +962,7 @@ def parse_args():
     parser.add_argument('--drop-voice-clips', action='store_true', help='slot edits, roster switch and pack load: go on without asking when custom voice clips cannot be read back from 3_Output_Dat/sound_NA/MY2.brsar (missing or damaged); they are removed from the roster')
     parser.add_argument('--dolphin', metavar='DIR', help="unpack-game and repack-game (RVZ / GCZ) only: Dolphin's main folder (the one with DolphinTool)")
     parser.add_argument('--target', metavar='DIR', help='unpack-game only: the folder to unpack the game into')
+    parser.add_argument('--picker-settings', metavar='FILE', help='team-picker only: the picker settings file (default: _gui/team_picker/settings.json)')
     parser.add_argument('--config', metavar='PATH', help='roster only: the roster configuration JSON')
     parser.add_argument('--state', metavar='PATH', help='roster only: a derived config (--roster-derive) instead of --config')
     parser.add_argument('--target-id', metavar='0xNN', help="patch/unpatch only: write the .sluggie models into this character ID's slot instead of their own route (always Hammerspace)")
@@ -1018,6 +1034,8 @@ def parse_args():
         parser.error('--set-icon VIEW must be front or side.')
     if args.focus and not args.stat_bridge_export:
         parser.error('--focus can only be used with --stat-bridge-export.')
+    if args.picker_settings and not args.team_picker:
+        parser.error('--picker-settings can only be used with --team-picker.')
     if (args.on or args.off) and not args.game_options:
         parser.error('--on and --off can only be used with --game-options.')
     if (args.config or args.remove or args.state) and not args.roster:

@@ -155,11 +155,40 @@ def image_problem(tool: str | None, image: str) -> str | None:
     return None
 
 
+def _dolphin_registry() -> dict:
+    """Dolphin's values under HKCU/Software/Dolphin Emulator (Windows; {} elsewhere or when there are none)."""
+    try:
+        import winreg
+    except ImportError:
+        return {}
+    out = {}
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Dolphin Emulator') as key:
+            for name in ('LocalUserConfig', 'UserConfigPath'):
+                try:
+                    out[name] = winreg.QueryValueEx(key, name)[0]
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return out
+
+
 def dolphin_user_dirs(dolphin_dir: str) -> list[str]:
-    """Where this Dolphin may keep its user folder (Config/Dolphin.ini), most likely first."""
+    """Where this Dolphin may keep its user folder (Config/Dolphin.ini), most likely first: ``User`` beside a
+    ``portable.txt``; on Windows the registry's ``LocalUserConfig`` (``User`` beside the program) and
+    ``UserConfigPath``; the ``DOLPHIN_EMU_USERPATH`` variable; then the system's usual places."""
     if dolphin_dir and os.path.isfile(os.path.join(dolphin_dir, 'portable.txt')):
         return [os.path.join(dolphin_dir, 'User')]
     dirs = []
+    if os.name == 'nt':
+        registry = _dolphin_registry()
+        if dolphin_dir and str(registry.get('LocalUserConfig', '')).strip() == '1':
+            dirs.append(os.path.join(dolphin_dir, 'User'))
+        if isinstance(registry.get('UserConfigPath'), str) and registry['UserConfigPath'].strip():
+            dirs.append(os.path.normpath(registry['UserConfigPath'].strip()))
+    if os.environ.get('DOLPHIN_EMU_USERPATH'):
+        dirs.append(os.path.normpath(os.environ['DOLPHIN_EMU_USERPATH']))
     if os.name == 'nt':
         appdata = os.environ.get('APPDATA')
         if appdata:
@@ -171,7 +200,12 @@ def dolphin_user_dirs(dolphin_dir: str) -> list[str]:
         config = os.environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
         dirs.append(os.path.join(config, 'dolphin-emu'))
         dirs.append(os.path.join(os.path.expanduser('~'), '.dolphin-emu'))
-    return dirs
+    seen, unique = set(), []
+    for path in dirs:
+        if os.path.normcase(os.path.normpath(path)) not in seen:
+            seen.add(os.path.normcase(os.path.normpath(path)))
+            unique.append(path)
+    return unique
 
 
 def read_game_folders(ini_path: str) -> tuple[list[str], bool]:

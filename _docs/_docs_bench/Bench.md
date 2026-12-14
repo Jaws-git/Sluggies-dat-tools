@@ -31,8 +31,9 @@ the bench's DOL section: per team N pick-style entries (the roster screen's
 own 0x10-byte entry: s16 id, +0xC position byte, +0xD star flag) and N roster
 records (0x8E bytes, as `*(r13-0x2C8) + team*0x4FE + slot*0x8E`). A
 substitution swaps a roster record with a bench record, then frees and
-reloads the models of the changed slots. Rules: never the captain, never a
-Mii (ids 0x4D..0x64), no re-entry. Bench slot 0 is the designated hitter.
+reloads the models of the changed slots. Rules: never the captain, no
+re-entry. Miis substitute like anyone ("Miis" below). Bench slot 0 is the
+designated hitter.
 
 N is a build-time constant of the code, 1..7 (`layout.MAX_BENCH`): every data
 offset, cursor index, widget number, D-pad table and bound patch is derived
@@ -67,6 +68,7 @@ function becomes `bl <wrapper>`. `Word`: a word rewritten in place.
 | S1 `0x802C91E0` | `9421FFD0` | pick-list init: benches empty, select mode on, bench invalid, DHSEL = the pitcher (`DH_OFF` with the DH switch off) |
 | S2 `bl 0x8007372C` at `0x80073E08` | | a grid pick past a full 9 goes to the team's first empty bench slot (9 + k), then a CPU team's |
 | S3 `0x80073E30` | `40840074` | slots 9.. store id and star flag in our entry (the star from the screen object's per-head flags at `flags_off`) |
+| `bl 0x8007372C` at `0x8007414C`; `0x80074174` | `40840118` | the same two for a pick from the Mii panel (the function's cursor kind 2; S2's wrapper as it is, `s3_mii`): our entry takes the picked Mii with `SET_MII` from the pick's temporary entry (pair at `0x24(r1)`), star off, then the stock clean-up at `0x800743D8` releases the temporary one. Stock sends a slot >= 9 to `0x8007428C` (the Mii is held), as the grid pick does at `0x80073EA4` |
 | S4 `0x80071ABC` | `9421FFD0` | "available?": bench characters are taken |
 | S5 `bl 0x800722EC` at `0x8006F5D0`, `0x8006FC24` | | the Random buttons re-roll the bench; the OK button's Random Fill (`0x8006FA58`, `0x8006FB44`) is left alone |
 | S6 `0x80070344` | `38600001` | **retired 2026-11-30** (`hooks.RETIRED`): it filled the CPU teams' empty benches when both were ready, which left a human team's empty bench empty and the CPU's full. Benches now stay as drafted. Left stock; `section.unhook` still restores it on a game patched before. |
@@ -122,7 +124,7 @@ zeros.
 M9 rules: nothing held + a bench cell -> picked up; a bench player on a
 field cell (or a fielder on a bench cell) swaps ids, stars and source map
 entries; never the captain's slot (except, when batting, the slot the DH bats
-for), never a Mii, never a bench player who already came out (`OUT` flag) or,
+for), never a bench player who already came out (`OUT` flag) or,
 with a DH, the old DH after he left slot 0 during this screen; bench <->
 bench swaps; a fielder who just came out cannot become the DH; batting (mode
 2): no field-to-field changes and the DH's cell is locked.
@@ -136,6 +138,61 @@ pitches, so in the game it looks like "the pitcher cannot be benched"
 keyed to the captain slot (star moves, team identity, the rematch lineup
 rebuild H2 already repairs) may assume he is always on the field. Allowing
 it would first need a survey of what reads `lineup + t*4` during a match.
+
+### Miis
+
+Until 2026-12-14 every bench swap refused a Mii (ids 0x4D..0x64, 24 type ids:
+12 shirt colours x 2) and a Mii could neither be the DH nor the player he bats
+for. The reason was that the swaps moved an id and a star flag only, and a Mii
+is more than that. From the US `main.dol` (disassembly, 2026-12-14):
+
+- A pick entry (`Select::CMemberSlot`) holds a Mii as a shared pointer at
+  +4 (handle: +0 flag byte, +4 registry id) / +8 (count block: use count,
+  weak count, vtable `0x8063B720`, handle). `CMemberSlot::Set(entry, id)`
+  (`0x8006345C`, `hooks.SET_ENTRY`) writes the id and releases that pair;
+  the Mii variant `0x8006367C` (`hooks.SET_MII`: entry, pair) takes a pair
+  with one more use and looks the type id up in the registry. All the
+  game's release code skips a null count block.
+- The roster commit (`0x802C9280`) stores the registry id per team and slot
+  in the game mode object, `*(r13-0x2C8) + team*0x24 + slot*4 + 0xA44`
+  (`hooks.MII_IDS`; -1 = no Mii), and sets the handle's flag byte, which
+  keeps the Mii in the registry when the reference is released (deleter
+  `0x8007A9FC`). The roster record itself comes from the type id alone.
+- The match reads that table, not the record: the model loaders (fielder
+  `0x8014B3D8`, batter / runner `0x80154774`) load a Mii when the slot's
+  entry is not -1, and the defense screen's constructor (`0x80320418`)
+  builds each Mii cell a fresh handle from it.
+- The stock field <-> field swap (`0x8031F9BC`) has no Mii rule: it trades
+  position bytes. A Mii that "cannot move" between field positions is on the
+  batting team's "Substitute" screen (mode 2), where nobody changes
+  positions.
+
+What the bench does now (unit-tested in the simulator, `test_bench_miis.py`):
+
+- **Positions screen (P5):** a swap trades id, reference pair and star as
+  they are (no count changes), so a Mii's reference travels to and from
+  the bench entry (`FAKE`). Picking a bench Mii up gives the held icon his
+  reference through `SET_MII`. A Mii may be the DH, the DH's target and the
+  10th slot's player.
+- **Roster screen:** a Mii picked from the Mii panel with the nine full goes
+  to the first empty bench slot, like a grid pick (added 2026-12-14, after
+  the Dolphin run showed that the panel's pick has its own target call,
+  which was not hooked; unit-tested, not run in Dolphin). S4 takes a candidate Mii as "taken" when the same Mii
+  (same registry id) sits on a bench; another Mii of that type goes to the
+  stock check. S11 (`take`) and the Random buttons' re-roll release a bench
+  Mii through `SET_ENTRY`; `take` moves the later slots' pairs up.
+- **Commit (S8):** `BMII` (2N words in the data block) gets each bench
+  Mii's registry id (-1 otherwise) and his handle's flag byte is set, as the
+  game does for the nine.
+- **Defense screen:** M5 builds `MIIH`, 9 + N handles `{flag 1, registry
+  id}` by record source (the nine from the game's table, the bench from
+  `BMII`), and points a bench Mii's cell entry (+4) at his, with a null
+  count block. An M9 swap sets the field entry by `SET_ENTRY` (the game's
+  own reference is released) and then points both entries at the handles
+  of their new sources; a picked-up bench cell hands its handle to the held
+  icon (+0x98). M11 writes the game's table and `BMII` from the source map.
+- **DH:** `dh_sync` trades the target slot's table entry with `BMII[team][0]`
+  whenever it trades the records.
 
 ### Designated hitter
 
@@ -168,8 +225,8 @@ target. The DH (bench 0) dropped on an order slot only sets whom he bats for.
 
 ## Data block (`layout.Layout`)
 
-Offsets are computed in order, aligned as noted; sizes 0xA80 (N = 1) to
-0x1500 (N = 7). Fields: `SEL_ON VALID MODE STEP NCHG BD TEAM NBEN` (8 bytes),
+Offsets are computed in order, aligned as noted; sizes 0xAE0 (N = 1) to
+0x15A0 (N = 7). Fields: `SEL_ON VALID MODE STEP NCHG BD TEAM NBEN` (8 bytes),
 `CHG` (9), `SRC` (9 + N), `OUT` (2N re-entry flags), `NOUT` (N), `ON_ROSTER`,
 `CARD` (u32), `FAKE` (2 x 9 pick entries; entry k position 9 + k, N.. position
 -1; the roster panel's draw aims its pick-list pointer at `FAKE - 0x90` so
@@ -180,7 +237,8 @@ the count), `VT` (two 0x10 vtable copies of `0x8063A348` / `0x8063A278`
 with entry +8 = our draw), `MENU_ON` / `MENU_OFF` (0x28 each), `BW` (2N
 widget pointers), `DHSEL` (2 x s16), `DHFOR` (2 x s8), `DHIN` (2), `DHDX`
 (f32 -34), `BASETXT` (3 x "1B".."3B"), `BASEDX` (32), `SLOT10W` (2 pointers),
-`SLOT10DX` (-40), `NUMDX`, `CLS` (the classify table). `tests/test_bench.py`
+`SLOT10DX` (-40), `NUMDX`, `CLS` (the classify table), `BMII` (2N s32, -1
+none), `MIIH` ((9 + N) x 8). `tests/test_bench.py`
 checks that no two fields overlap for N 1..7.
 
 ## The DOL section
@@ -192,7 +250,7 @@ level is rebuilt whenever the bench is applied while it is on, in either
 order of deployment. Behind the hammerspace marker: a 0x20-byte header
 (magic `SLGBENCH\0\1`, N, DH switch, the "Substitute" message index, the
 star-flag offset, the three layout element ids, `owns_layout`, data and code
-offsets), the data block, the code (16.4 KB for every N). `section.detect`
+offsets), the data block, the code (16.5 to 16.7 KB). `section.detect`
 reads the settings from the header; roster runs (`Bench/carry`, after the
 game options and before the custom CPU carry) and the game options' section
 rebuild (`GameOptions/game_options.remove`) rebuild the section from them.
@@ -274,7 +332,8 @@ Behaviour-preserving unless noted:
 - Dir 121 file 4 rebuilt from stock with reserved indices, shared with the
   custom CPU level (Slugout chained edits through a pending list).
 - Changed behaviour: no automatic CPU bench fill (S6 retired); the DH switch
-  off removes the DH cell and the FO slot.
+  off removes the DH cell and the FO slot; Miis substitute (Slugout: never a
+  Mii on the bench).
 
 **Not ported**: Slugout's pitcher stamina HUD (its bench owned that hook),
 the team-profile and quickboot bench presets, and its `cpu-subs` (ours is
@@ -284,8 +343,20 @@ the swapped records instead of snapshotting all 9 + N into `SCRATCH` (about
 
 ## Open
 
+- **Miis on the bench** (built 2026-12-14). Dolphin, user, 2026-12-14: the
+  in-match swaps (field and bench) work and behave as expected. Not run
+  yet: drafting a Mii to the bench from the roster screen's Mii panel (the
+  face on the bench row, taking him off again with A, the panel showing
+  him as taken, the Random button's re-roll with a Mii on the bench).
+  Known gaps: (1) a bench Mii's reference is never released when the roster
+  task ends (S1 clears the entries; 0x18 bytes per bench Mii, and after a
+  cancelled roster screen the registry keeps him until it is reset); which
+  heap the handles come from (`0x805211E0`) is not read. (2) `DHSEL` is a
+  character id: with two Miis of one type on a team the DH bats for the
+  first in the order. (3) A Mii type id that reached a bench without a reference (random
+  fill) plays as before, with no entry in `BMII`.
 - Untested combination: the bench with a 128 MB player memory level (the
-  section takes about 19-22 KB of MEM1 behind the data section: 16.4 KB code
+  section takes about 19-22 KB of MEM1 behind the data section: 16.5-16.7 KB code
   plus the data block; arena low must stay at or below `ARENA_LO_MAX`). A
   game options rebuild carries the bench section (unit-tested with the CPU
   vs CPU options).
