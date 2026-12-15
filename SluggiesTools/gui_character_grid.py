@@ -1097,6 +1097,9 @@ class CharacterGridTab(OptionsTabsMixin, GridTexturesMixin, GridDialogsMixin, Gr
             for tag in ('grid_big_memory', 'grid_player_heap', 'options_strike_zone',
                         'options_copy_now', *(f'options_cheat_{key}' for key, _l, _t in gui_grid.CHEATS)):
                 dpg.configure_item(tag, enabled=not options_locked)
+        if dpg.does_item_exist('options_start_dolphin'):
+            dpg.configure_item('options_start_dolphin', enabled=not busy)   # not while files are being copied
+            self.show_start_dolphin()
         self._show_cpu_vs_cpu()
 
 

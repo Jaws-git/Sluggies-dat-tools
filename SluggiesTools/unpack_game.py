@@ -88,6 +88,36 @@ def dolphin_tool(dolphin_dir: str) -> str | None:
     return None
 
 
+_DOLPHIN_NAMES = ('Dolphin.exe', 'dolphin-emu', os.path.join('Dolphin.app', 'Contents', 'MacOS', 'Dolphin'))
+
+
+def dolphin_exe(dolphin_dir: str) -> str | None:
+    """The Dolphin executable in Dolphin's main folder, None when there is none."""
+    if not dolphin_dir:
+        return None
+    for name in _DOLPHIN_NAMES:
+        path = os.path.join(dolphin_dir, name)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def start_dolphin(dolphin_dir: str, game_dir: str = '') -> tuple[str, str | None]:
+    """Start Dolphin (detached), booting the unpacked game in ``game_dir`` when its ``DATA/sys/main.dol`` is
+    there. Returns ``(what was started, the boot file or None)``; raises OSError when Dolphin can't be started."""
+    exe = dolphin_exe(dolphin_dir)
+    if exe is None:
+        raise OSError(f'no Dolphin executable in {dolphin_dir}')
+    boot = os.path.join(game_dir, grid_commands.GAME_SUBDIRS[1], 'main.dol') if game_dir else ''
+    cmd = [exe, '-e', boot] if boot and os.path.isfile(boot) else [exe]
+    flags = (getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+             if os.name == 'nt' else 0)
+    subprocess.Popen(cmd, cwd=dolphin_dir, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True,
+                     start_new_session=os.name != 'nt')
+    return exe, (cmd[2] if len(cmd) > 2 else None)
+
+
 def _tool_cmd(tool: str, *args: str) -> list[str]:
     """The command line of a DolphinTool call (a ``.py`` tool is a test stub, run with this Python)."""
     if tool.endswith('.py'):

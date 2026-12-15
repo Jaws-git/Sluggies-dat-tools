@@ -1193,6 +1193,8 @@ class SluggiesGui:
                                         'sounds_tab')
                 and self.grid_tab.loader.status != gui_grid.StateLoader.RUNNING):
             self.grid_tab.request_read(if_changed=True)    # only when the game files differ from the last read
+        if dpg.get_item_alias(tab) == 'options_tab':
+            self.grid_tab.show_start_dolphin()         # the Dolphin folder may have been set in another tab
         if dpg.get_item_alias(tab) in ('full_tab', 'export_tab'):
             self.unpack_panel.refresh()                # the game files may have been copied in by hand
         if dpg.get_item_alias(tab) == 'maintenance_tab':

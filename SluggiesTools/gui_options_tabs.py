@@ -6,9 +6,13 @@ A mixin of ``gui_character_grid.CharacterGridTab``: it has no state of its own a
 (``self.app``, ``self.pending``, ``self.loader``, ...).
 """
 
+import os
+
 import dearpygui.dearpygui as dpg
 
 import gui_grid
+import gui_unpack
+import unpack_game
 from gui_grid_layout import (
     _DIM, _ERROR, _OK, _PENDING, _WARN,
 )
@@ -272,6 +276,12 @@ class OptionsTabsMixin:
                 dpg.add_loading_indicator(tag='options_spinner', style=1, radius=1.6, show=False,
                                           color=(90, 200, 120, 255), secondary_color=(60, 120, 80, 255))
                 dpg.add_text('', tag='options_status')
+            dpg.add_button(label='Start Dolphin & Sluggers', tag='options_start_dolphin', show=False,
+                           callback=lambda: self._on_start_dolphin())
+            with dpg.tooltip('options_start_dolphin'):
+                dpg.add_text('Start Dolphin (the folder set in the Maintenance tab) and boot the game in the game '
+                             'directory the files are copied to. Without a game directory Dolphin just opens.',
+                             wrap=420)
             dpg.add_spacer(height=4)
             dpg.add_separator()
             dpg.add_spacer(height=4)
@@ -373,6 +383,31 @@ class OptionsTabsMixin:
         """Options tab: copy the current 3_Output_Dat game files to the game directory without patching first."""
         if not self._options_locked():
             self._deploy()
+
+    def _dolphin_dir(self):
+        return gui_grid.clean_game_dir(str(self.app.settings.get(gui_unpack.DOLPHIN_SETTING, '') or ''))
+
+    def show_start_dolphin(self):
+        """Options tab: "Start Dolphin" shows only while the Dolphin folder holds a Dolphin executable."""
+        if dpg.does_item_exist('options_start_dolphin'):
+            dpg.configure_item('options_start_dolphin',
+                               show=unpack_game.dolphin_exe(self._dolphin_dir()) is not None)
+
+    def _on_start_dolphin(self):
+        """Start Dolphin, booting the game in the stored game directory (3_Output_Dat/sluggiespath) if usable."""
+        dolphin_dir = self._dolphin_dir()
+        game_dir = gui_grid.read_game_dir(os.path.join(self.app.root_dir, gui_grid.GAME_DIR_FILE_REL))
+        if gui_grid.game_dir_problem(game_dir) is not None:
+            game_dir = ''
+        try:
+            exe, boot = unpack_game.start_dolphin(dolphin_dir, game_dir)
+        except OSError as exc:
+            self.app.log_line(f'[options] Dolphin could not be started: {exc}', _WARN)
+            self.app.toast.error(f'Dolphin could not be started: {exc}')
+            self.show_start_dolphin()
+            return
+        self.app.log_line(f'[options] started {exe}' + (f' with {boot}' if boot else ' (no game directory to boot)'),
+                          _OK)
 
     def _on_cpu_vs_cpu(self):
         """Stage CPU vs CPU on or off ("Patch Game" writes it); turning it off stages management off too."""
