@@ -162,9 +162,9 @@ def anim_state(custom=None, shared=0):
 
 
 class AnimEnv(tsp.FakeEnv):
-    def __init__(self, current=None, limit=None, **kw):
+    def __init__(self, current=None, heap=(None, None), **kw):
         super().__init__(**kw)
-        self.current, self.limit = current or {}, limit
+        self.current, self.heap = current or {}, heap
         self.vanilla_calls = []
 
     def vanilla_block(self, directory, file):
@@ -177,8 +177,8 @@ class AnimEnv(tsp.FakeEnv):
     def current_anim(self, char, file):
         return self.current.get((char['id'], file), STOCK[file])
 
-    def anim_size_limit(self, file):
-        return self.limit
+    def anim_heap_problem(self, file, length):
+        return self.heap
 
 
 def pick(data, path=PICK):
@@ -236,9 +236,14 @@ class PlanAnimTests(unittest.TestCase):
         self.assertEqual(plan.commands, [])
 
     def test_size_and_sharing_notes(self):
-        plan = self.plan(0x0D, bank(7, {1, 2, 3}, pad=64), env=AnimEnv(limit=100), st=anim_state(shared=2))
-        self.assertTrue(any('bigger than any stock animation bank 7 (100 bytes)' in w for w in plan.warnings))
+        plan = self.plan(0x0D, bank(7, {1, 2, 3}, pad=64), env=AnimEnv(heap=(None, 'a raised heap')),
+                         st=anim_state(shared=2))
+        self.assertTrue(any(w.endswith(': a raised heap') for w in plan.warnings))
         self.assertTrue(any('shared by 2 other slots: only this slot changes' in n for n in plan.notes))
+
+    def test_a_bank_the_game_heap_cannot_pay_for_is_refused(self):
+        with self.assertRaisesRegex(slot_plan.PlanError, 'too big for .*: no room'):
+            self.plan(0x0D, bank(7, {1, 2, 3}, pad=64), env=AnimEnv(heap=('no room', None)))
 
     def test_clear_resets_custom_banks(self):
         plan = slot_plan.plan_clear(anim_state({0x0D: [7, 14]}), tsp.make_config(), 0x0D, tsp.STATE_FILE)

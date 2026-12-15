@@ -59,7 +59,9 @@ file's sequence count, track IDs the stock bank or the model's skeleton has).
   the slot's directory, plus the file's own High model).
 - A bank equal to the slot's stock one is written only where the slot holds
   a custom bank (the write returns that file to its baseline).
-- A bank bigger than any stock bank of its file is written with a warning.
+- A bank bigger than its heap in the game (files 6-13) is written with a
+  memory note or warning and the heap is raised; one the game heap cannot
+  pay for is left out (`RosterExpansion.md`, "Animation bank heaps").
   The patcher's Blender round trip appends changed keys, so such banks grow
   (it caps the growth at 512 KB per edit); none was available to test.
 

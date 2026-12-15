@@ -7,6 +7,7 @@ Imports ``ImportBones`` only among the ``Import*`` modules, and never ``ImportSl
 
 import bpy
 import os
+import re
 import struct
 import mathutils
 from bpy.props import StringProperty, CollectionProperty
@@ -18,6 +19,16 @@ from .ImportBones import (
     _game_srt_matrix,
     game_rest_srt,
 )
+
+
+def _action_base_name(anm_name):
+    """Action name stem for an imported ``.anm`` file: whitespace runs become
+    "_", and the first single-digit token (the bank number of
+    "<character>_<bank>_<theme>") gets a leading zero, so
+    "Tiny Kong_7_Batting" becomes "Tiny_Kong_07_Batting" and Blender's
+    action list keeps the banks in order."""
+    name = re.sub(r'\s+', '_', anm_name.strip())
+    return re.sub(r'(?<![^_])(\d)(?![^_])', r'0\1', name, count=1)
 
 
 class SLUGGIES_OT_import_anm(bpy.types.Operator, ImportHelper):
@@ -88,8 +99,11 @@ class SLUGGIES_OT_import_anm(bpy.types.Operator, ImportHelper):
             sequences = anm['sequences']
             group = anm_name
 
+            # Zero-padded, so Blender's action list (sorted by name) keeps the
+            # sequence order. The export reads SluggiesAnmSequence, not the name.
+            seq_digits = max(2, len(str(len(sequences) - 1)))
             for seq_i, sequence in enumerate(sequences):
-                action_name = f"{anm_name}_seq{seq_i}"
+                action_name = f"{_action_base_name(anm_name)}_seq{seq_i:0{seq_digits}d}"
                 action = bpy.data.actions.new(name=action_name)
                 action.use_fake_user = True
                 _store_anm_metadata(action, anm, group, filepath, seq_i, set(track_to_bone))

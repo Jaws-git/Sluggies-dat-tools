@@ -505,12 +505,26 @@ def WriteSlotEquipment(character_id: str, file_index: int, block: bytes) -> bool
     return True
 
 
+def _anim_heap_problem(file_index: int, length: int) -> tuple[str | None, str | None]:
+    """``anim_heaps.bank_problem`` on the output DOL: ``(error, warning)`` for a bank of ``length`` bytes. The
+    dispatcher raises the heap after the write (``anim_heaps.sync_output``)."""
+    import anim_heaps
+    if anim_heaps.fits_stock(file_index, length):
+        return None, None
+    try:
+        image = anim_heaps.game_memory.load(hh.OUTPUT_DOL)
+    except OSError as exc:
+        return f'the output main.dol cannot be read for the animation heap check ({exc})', None
+    return anim_heaps.bank_problem(image, file_index, length)
+
+
 def WriteSlotAnimation(character_id: str, file_index: int, bank: bytes) -> bool:
     """Write an animation bank (an ``.anm`` file, ``start.py --write-slot-animation``) into file ``file_index``
     (6-14) of a slot as it is. Refused before anything is written when the bank does not fit the slot
     (``Roster/anim.problems``: its sequence count, and track ids the slot's skeleton has no bone for). Only the
     slot's own route changes; a bank equal to the slot's vanilla one returns the route to its baseline instead
-    (``ClearEquipment``)."""
+    (``ClearEquipment``). A bank bigger than its heap in the game is refused only when the game heap cannot pay
+    for a bigger one (``anim_heaps``)."""
     try:
         cid, chunk_number = SlotTarget.resolve_dir(character_id)
     except (SlotTarget.TargetError, OSError) as exc:
@@ -544,6 +558,12 @@ def WriteSlotAnimation(character_id: str, file_index: int, bank: bytes) -> bool:
     if bank == vanilla:
         _slogger.info(f'[Slot] {where}: the bank is the vanilla one: back to the baseline', source='hammerspace.main')
         return ClearEquipment(character_id, file_index)
+    error, warning = _anim_heap_problem(file_index, len(bank))
+    if warning:
+        _slogger.warning(f'[Slot] {where}: {warning}', source='hammerspace.main')
+    if error:
+        _slogger.error(f'Slot write refused | {where}: {error}', source='hammerspace.main')
+        return False
     _write_route(bank, chunk_number, file_index, f'0x{cid:02X} file {file_index}',
                  log_suffix=f' | Slot: {where} | animation bank', share_route=False)
     return True

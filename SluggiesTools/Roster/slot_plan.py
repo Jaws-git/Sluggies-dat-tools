@@ -567,9 +567,10 @@ class Env:
         """The animation bank the slot loads now as file ``file`` (6-14), or None."""
         return None
 
-    def anim_size_limit(self, file: int) -> int | None:
-        """The largest stock bank of file ``file`` (6-14) on any character (``1_Input``), or None."""
-        return None
+    def anim_heap_problem(self, file: int, length: int) -> tuple[str | None, str | None]:
+        """``(error, warning)`` for a bank of ``length`` bytes as file ``file`` (6-14) of a slot
+        (``anim_heaps.bank_problem``: the bank's heap in the game, and what raising it takes)."""
+        return None, None
 
     def build_size_known(self, path: str) -> bool:
         """Whether a build check recorded the block size of the ``.sluggie`` at ``path`` as it is now
@@ -1065,10 +1066,11 @@ def plan_anim(st: dict, config: dict, cid: int, pick: AnimPick, env: Env, state_
         plan.nothing = True
         plan.notes.append(f'nothing to change: {target_name} loads this {what} already')
         return plan
-    limit = env.anim_size_limit(file)
-    if limit is not None and len(pick.data) > limit:
-        plan.warnings.append(f'{name} ({len(pick.data):,} bytes) is bigger than any stock {what} ({limit:,} bytes): '
-                             'animation banks load into the game heap every scene shares; bigger ones are untested')
+    heap_error, heap_warning = env.anim_heap_problem(file, len(pick.data))
+    if heap_error:
+        raise PlanError(f'{name} is too big for {target_name}: {heap_error}')
+    if heap_warning:
+        plan.warnings.append(f'{name}: {heap_warning}')
     shared = plan.anim['shared_with']
     if shared and cid < ids.FIRST_NEW:
         plan.notes.append(f'the {what} of {target_name} is shared by {shared} other slot{"s" if shared != 1 else ""}: '
@@ -2267,11 +2269,12 @@ def _slg_banks(plan: Plan, model: slgmodel.SlgModel, env: Env, char: dict, direc
         if data == stock_data and file not in custom:
             continue                                  # the stock bank, which the slot loads anyway
         plan.warnings += [f'{target_name}, {what}: {w}' for w in warnings]
-        limit = env.anim_size_limit(file)
-        if limit is not None and len(data) > limit:
-            plan.warnings.append(f'{file_name}: its {what} ({len(data):,} bytes) is bigger than any stock one '
-                                 f'({limit:,} bytes): animation banks load into the game heap every scene shares; '
-                                 'bigger ones are untested')
+        heap_error, heap_warning = env.anim_heap_problem(file, len(data))
+        if heap_error:
+            skip(f'is left out ({heap_error})')
+            continue
+        if heap_warning:
+            plan.warnings.append(f'{file_name}, {what}: {heap_warning}')
         out[file] = data
     return out
 

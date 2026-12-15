@@ -127,8 +127,16 @@ does not have is refused ("the slot's skeleton has no bone for ..."). With added
 bones (see the Blender guide), patch the `.sluggie` first and the animation
 second, in that order. Recolours that share a bank keep theirs. The stock bank
 is restored with `--unpatch --target-id 0xNN --target-file 7`, and clearing a
-slot resets every bank. A bank larger than the largest stock bank of that file
-gets a memory warning.
+slot resets every bank.
+
+The game loads banks 6-13 into heaps of a fixed size, about the largest stock
+bank of each file (for example 902,944 bytes for bank 6). A bigger bank used
+to crash the game on entering a match. The patcher now raises that heap by
+itself when a bank needs it, and lowers it again when the bank is gone. The
+extra memory comes from the game heap, several times over (the game makes up
+to nine heaps for bank 6), so a bigger bank gets a memory note or warning,
+and one the game heap cannot pay for is refused. Fewer keyframes make a bank
+smaller.
 
 ## Renaming a slot
 
@@ -399,8 +407,9 @@ is the target.
   one replaces that whole bank of the slot (every animation in it), on a
   new ID and a stock slot alike, like an animation edit of the slot's
   **Animations** row. A bank that does not fit the slot's skeleton is left
-  out with a warning; one bigger than any stock bank is written with a
-  warning (untested in the game).
+  out with a warning; one bigger than its heap in the game is written with
+  a memory note or warning, or left out when the game heap cannot pay for
+  it (see "Replacing a slot's animations").
 - **Stats, chemistry and size**: a file made by a newer patcher may carry
   the stat values, chemistry and size factor its author changed. A new ID
   takes them on top of the stats it plays with; they then show up as stat

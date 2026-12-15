@@ -1666,6 +1666,71 @@ build, not from a dump of ours. A roster that grows dir 119 eats the same
 headroom. +128 KB (1.66 MB) ran a full match in Mario Stadium; Wario City
 and heavy teams are untested.
 
+### Animation bank heaps
+
+The animation banks 6-13 of a character directory load into **fixed-size
+heaps, one size per bank file**; only bank 14 loads into the game heap.
+`fn_80376384` loads a bank (`r4` = character, `r5` = bank 0-8, file =
+`r5` + 6): bank 8, or any bank when `r7` is not 0, goes into heap 3 (the
+game heap), every other into the heap of a cache slot. The cache
+(`r13-0x8B0`) has `0x14`-byte slots: heap, character, bank, a u16 id and a
+u16 reference count. `fn_80363284` / `fn_80363980` create one heap per slot
+when a scene starts, each align32 of its file's entry in the u32 table at
+`0x806B4770`:
+
+| file | heap (stock) | largest stock bank |
+|---|---|---|
+| 6 | 902,944 | 902,800 (Wiggler) |
+| 7 | 1,451,424 | 1,451,270 (Petey Piranha) |
+| 8 | 598,848 | 598,712 (Daisy) |
+| 9 | 647,488 | 647,358 (Wario) |
+| 10 | 112,448 | 112,314 (Daisy) |
+| 11 | 603,648 | 603,508 (Petey Piranha) |
+| 12 | 1,100,000 | 1,099,868 (Wario) |
+| 13 | 53,728 | 53,586 (Noki) |
+
+The table's ninth entry (file 14: 269,248) is not read by this path.
+
+**A bank bigger than its heap corrupts memory when it is loaded.** Tiny
+Kong with a 1,046,272-byte bank 6 crashed on entering a match ("Invalid
+write to 0x00500000", PC `0x80596EF4`, the decrementer exception handler);
+with the entry of file 6 raised to 1,048,576 the same game played
+(*Dolphin* 2026-12-15, stock player heaps, stock memory). The header's u16
+keyframe count was not the cause: that bank has 55,536 keyframes, the
+largest stock bank 45,765.
+
+Which heaps a scene creates comes from a list of bank numbers per mode. A
+match takes the first 16 entries of the list at `0x806B3460`: nine heaps of
+file 6, one of file 7, four of file 8, one each of files 9 and 10. The other
+modes' lists (`0x806B34A0`-`0x806B35D4`, and `0x80658850`) hold up to 5, 4,
+4 and 4 heaps of files 6-9, 4 of file 11 and 6 of file 12. No list found
+names file 13.
+
+**The patcher sizes the table itself** (`anim_heaps.py`). An entry is its
+stock size while every bank the game routes for that file leaves 128 bytes
+spare in it, else align32(largest bank + 160). `start.py` runs
+`anim_heaps.sync_output` after every command that can change a character's
+files, so the table follows writes, resets and roster runs (which rebuild
+`main.dol` from the input file) and returns to stock when the big bank is
+gone. The table is derived from the directory records and holds no state
+of its own.
+
+A raised heap is paid for by the game heap, once per heap of that file
+(counted as 9, 4, 4, 4, 1, 4, 6 and 2 for files 6-13). The check
+(`anim_heaps.bank_problem`, in the planner and in `WriteSlotAnimation`)
+compares the total with the game heap headroom above, less 13 times what the
+player heap level adds:
+
+- up to 645,516 bytes (the cautious estimate): a note;
+- above it: a warning, the game may crash in a busy moment. The tested
+  1,046,272-byte bank takes 1,291,392 bytes and is in this range; a run
+  scored in Wario City with it is untested;
+- above 2,404,748 bytes (free before banks less the ten largest file 14
+  banks): refused, an at-bat could no longer load its banks.
+
+A `player_heap_big_*` level adds 64 MB to both figures, as it does to the
+game heap with Dolphin's MEM2 override.
+
 ### Player memory options
 
 `GameOptions/game_options.py` offers the player heap as game options. They

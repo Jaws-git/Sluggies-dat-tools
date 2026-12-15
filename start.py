@@ -1153,6 +1153,21 @@ def _warn_player_memory(before) -> None:
         slogger.warning(f'Player memory: {line}', source="dispatcher")
 
 
+def _sync_anim_heaps(args) -> None:
+    """After a command that can change a character's files: size the animation bank heaps of the output game
+    for the banks it routes now (``anim_heaps.sync_output``; a roster run rebuilds ``main.dol`` without them)."""
+    mode = selected_mode(args)
+    if getattr(args, 'dry_run', False) or getattr(args, 'validate_only', False) or mode is None:
+        return
+    if not (_changes_game_memory(args) or mode.attr == 'write_slot_animation'):
+        return
+    try:
+        from SluggiesTools import anim_heaps
+        anim_heaps.sync_output(ROOT_DIR)
+    except Exception as exc:  # noqa: BLE001 - never fail a finished command
+        slogger.warning(f'Animation heaps not checked: {exc}', source="dispatcher")
+
+
 def main() -> int:
     """Dispatch user command. Returns 0 on success, 1 on failure."""
     source = _get_invocation_source()
@@ -1198,6 +1213,7 @@ def main() -> int:
         if mode is not None and not mode.run(args):
             return 1
 
+        _sync_anim_heaps(args)
         if memory_before is not None:
             _warn_player_memory(memory_before)
         slogger.info("Command completed", source="dispatcher")

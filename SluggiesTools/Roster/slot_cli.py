@@ -52,10 +52,11 @@ import slogger  # noqa: E402
 from binfmt import load_sluggie  # noqa: E402
 
 try:
-    from .. import gecko_compat, memory_guard
+    from .. import anim_heaps, gecko_compat, memory_guard
     from . import (derive, gear, icon_art, icons, ids, model_icons, open_slot, slgmodel, slot_memory, slot_plan, slots,
                    state, state_cli, state_icons)
 except ImportError:
+    import anim_heaps
     import gecko_compat
     import memory_guard
     import derive
@@ -279,12 +280,8 @@ class FileEnv(slot_plan.Env):
             return None
         return self.dat.read(ref['offset'], ref['length'])
 
-    def anim_size_limit(self, file):
-        import DolRecords
-        try:
-            return max(DolRecords.readDolEntry(d, file)[1] for d in slot_plan.CHARACTER_DIRS)
-        except (OSError, ValueError):
-            return None
+    def anim_heap_problem(self, file, length):
+        return anim_heaps.bank_problem(self.image, file, length)
 
     def vanilla_length(self, directory, file):
         """The length of file ``file`` of directory ``directory`` in ``1_Input``, or None."""

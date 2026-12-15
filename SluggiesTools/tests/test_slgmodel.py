@@ -399,13 +399,13 @@ class ImportEnv(slot_plan.Env):
         self.slot_errors, self.archive, self.stock_art = list(slot_errors), archive, stock_art
         self.slot_calls, self.encoded, self.high_as_low = [], [], []
         self.bat_errors, self.bat_calls = list(bat_errors), []
-        self.vanilla, self.size_limit = {}, None
+        self.vanilla, self.heap = {}, (None, None)
 
     def vanilla_block(self, directory, file):
         return self.vanilla.get((directory, file))
 
-    def anim_size_limit(self, file):
-        return self.size_limit
+    def anim_heap_problem(self, file, length):
+        return self.heap
 
     def equipment_block_problems(self, directory, file, block):
         self.bat_calls.append((directory, file, block))
@@ -653,12 +653,19 @@ class AnimPlanTests(unittest.TestCase):
         p = self.plan({7: stock}, 0x0D, self.env(31), st)
         self.assertIn('--write-slot-animation', [c[0] for c in p.commands])
 
-    def test_a_bank_bigger_than_any_stock_one_warns(self):
+    def test_a_bank_bigger_than_its_heap_warns(self):
         env = self.env()
-        env.size_limit = 10
+        env.heap = (None, 'a raised heap')
         p = self.plan({7: self.ta.bank(7, {1, 2, 3})}, env=env)
         self.assertIn('--write-slot-animation', [c[0] for c in p.commands])
-        self.assertTrue(any('bigger than any stock one' in w for w in p.warnings))
+        self.assertTrue(any(w.endswith(': a raised heap') for w in p.warnings))
+
+    def test_a_bank_the_game_heap_cannot_pay_for_is_left_out(self):
+        env = self.env()
+        env.heap = ('no room', None)
+        p = self.plan({7: self.ta.bank(7, {1, 2, 3})}, env=env)
+        self.assertNotIn('--write-slot-animation', [c[0] for c in p.commands])
+        self.assertTrue(any('is left out (no room)' in w for w in p.warnings))
 
     def test_a_file_without_banks_plans_none(self):
         p = plan(0x66)
