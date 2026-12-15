@@ -66,6 +66,10 @@ class Picker:
             return K.Verdict([str(exc)])
         if not game_options.is_on(image, game_options.TEAM_PICKER_KEY):
             return K.Verdict(['the game option "Auto team picker" is off in the output game'])
+        if game.picker_outdated:
+            return K.Verdict(['the team picker in the output game is from an older version of the tool: update '
+                              'it (the Team Picker tab\'s button, or --game-options --on team_picker), deploy the '
+                              'files and restart the game'])
         try:
             self.link.connect()
             if not self.link.is_sluggers():
@@ -94,6 +98,19 @@ class Picker:
                 self._disarm()
                 return K.Verdict([str(exc)])
         return verdict
+
+    def beep(self) -> None:
+        """The game's "refused" sound, when the running game can play it now: it is the current build, idle on
+        the main menu, with no pick running. Never raises."""
+        try:
+            image, _game = self.game()
+            link = self.link
+            link.connect()
+            if (link.is_sluggers() and link.block() and link.same_build(image) and not link.armed()
+                    and link.on_main_menu()):
+                link.beep()
+        except L.LinkError:
+            pass
 
     def _disarm(self) -> None:
         try:

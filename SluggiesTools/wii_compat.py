@@ -36,6 +36,7 @@ from dataclasses import dataclass
 
 try:                                       # as SluggiesTools.wii_compat (start.py, the GUI, the exe)
     from . import game_memory, slogger
+    from .Captains import table as captain_table
     from .Roster import dol_hammerspace
 except ImportError:                        # as a bare module, SluggiesTools on sys.path
     _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,6 +46,7 @@ except ImportError:                        # as a bare module, SluggiesTools on 
     import game_memory
     import slogger
     import dol_hammerspace
+    from Captains import table as captain_table
 
 SOURCE = 'compat'
 GREEN, AMBER, RED = 0, 1, 2
@@ -104,6 +106,7 @@ def dol_reasons(image) -> list[Reason]:
         parts = [name for name, there in (
             ('the roster', hs.has_data),
             ('game options', any(options.BY_KEY[key].hooks for key in options.detect(image))),
+            ('added captains', bool(captain_table.detect(image))),
             ('the bench players', dol_hammerspace.bench_slot(image) is not None),
             ('the custom CPU level', dol_hammerspace.cpu_slot(image) is not None)) if there]
         out.append(Reason(AMBER, f'main.dol has added code sections ({", ".join(parts) or "empty"}): loading and '

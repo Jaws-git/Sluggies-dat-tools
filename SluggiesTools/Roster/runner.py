@@ -24,6 +24,9 @@ the files in ``3_Output_Dat`` (the normal pipeline's output).
 * The bench players (``Bench/``) are read before the reset and rebuilt
   afterwards from the header of their section (``Bench/carry.py``), on the
   select layout file the run just built; the custom CPU section follows theirs.
+* The added captains (``Captains/``) are read before the reset and written
+  back afterwards (``Captains/carry.py``), ``--remove`` included; one whose
+  character the new roster lacks is left out.
 * Stat edits (values that differ from what the roster itself writes, e.g.
   from the stat editor) are read before the reset and written onto the new
   layout by character ID (``StatEditor/carry.py``); removed IDs lose theirs.
@@ -63,6 +66,7 @@ import slogger  # noqa: E402
 try:
     from .. import gecko_compat
     from ..Bench import carry as bench_carry
+    from ..Captains import carry as captain_carry
     from ..CustomCpu import carry as custom_cpu_carry
     from ..Dol import dolfile
     from ..GameOptions import game_options, neg_chem
@@ -73,6 +77,7 @@ try:
 except ImportError:
     import gecko_compat
     from Bench import carry as bench_carry
+    from Captains import carry as captain_carry
     from CustomCpu import carry as custom_cpu_carry
     from Dol import dolfile
     from GameOptions import game_options, neg_chem
@@ -201,6 +206,11 @@ def run(output_dir: str = OUTPUT_DIR, config_path: str | None = None, remove_onl
         custom_cpu = None
         stat_log.append(f'[custom CPU] not carried over: {exc}')
     try:
+        captains = captain_carry.detect(dolfile.DolImage(current))
+    except dolfile.DolError as exc:
+        captains = None
+        stat_log.append(f'[captains] not carried over: {exc}')
+    try:
         bench = bench_carry.detect(dolfile.DolImage(current))
     except dolfile.DolError as exc:
         bench = None
@@ -258,6 +268,10 @@ def run(output_dir: str = OUTPUT_DIR, config_path: str | None = None, remove_onl
     if gameplay:
         image = dolfile.DolImage(dol_bytes)
         log += [f'[gameplay] {line}' for line in gameplay_carry.apply(image, gameplay)]
+        dol_bytes = image.to_bytes()
+    if captains:                        # with the new roster: a captain without its character is left out
+        image = dolfile.DolImage(dol_bytes)
+        log += [f'[captains] {line}' for line in captain_carry.apply(image, captains)]
         dol_bytes = image.to_bytes()
     if bench is not None:               # before the custom CPU level: that section is built behind the bench's
         image = dolfile.DolImage(dol_bytes)

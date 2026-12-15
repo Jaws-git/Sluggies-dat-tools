@@ -72,6 +72,7 @@ else:
     # Dolphin maps MEM2 0x10000000 bytes after MEM1, in both its physical and
     # its fastmem (logical) views.
     MEM2_DISTANCE = MEM2_START - MEM1_START
+    MEM2_MIN_REGION = 0x4000000  # stock MEM2 is 64 MiB; the override allows up to 128 MiB
     WII_MAGIC = b"\x5D\x1C\x9E\xA3"  # at 0x80000018
     GC_MAGIC = b"\xC2\x33\x9F\x3D"  # at 0x8000001C
 
@@ -221,6 +222,20 @@ else:
             return 0
         return info.RegionSize
 
+    def _mem2_size(info, address):
+        """The size of the MEM2 view that starts at ``address``, 0 when ``info`` (the region there) is none.
+
+        Dolphin also maps MEM1 on its own, outside the two arenas that hold MEM2 behind it; 0x10000000
+        bytes after such a view lies whatever the process put there. A MEM2 view is a mapping of its
+        own that begins exactly at ``address`` and is at least the stock size (a stray mapped
+        region of another size there is not MEM2: every MEM2 read through it comes back wrong)."""
+        size = _mapped_size(info)
+        if size < MEM2_MIN_REGION or (info.BaseAddress or 0) != address:
+            return 0
+        if (info.AllocationBase or 0) != address:
+            return 0
+        return size
+
     def _scan(handle):
         """Return (mem1, mem1_size, mem2, mem2_size) or None."""
         fallback = None
@@ -235,7 +250,8 @@ else:
                 MEM1_MIN_REGION <= _mapped_size(info) <= MEM1_MAX_REGION
                 and _is_mem1(handle, base)
             ):
-                mem2_size = _mapped_size(_region(handle, base + MEM2_DISTANCE))
+                mem2_at = base + MEM2_DISTANCE
+                mem2_size = _mem2_size(_region(handle, mem2_at), mem2_at)
                 if mem2_size:
                     return base, size, base + MEM2_DISTANCE, mem2_size
                 if fallback is None:  # GameCube game: no MEM2

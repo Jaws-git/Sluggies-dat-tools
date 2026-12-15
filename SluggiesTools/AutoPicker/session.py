@@ -14,12 +14,13 @@ nothing for it:
 **The hotkey is live only in MENU** (and while Dolphin's window is in front): outside it the keys are not even
 polled, so nothing is read from the keyboard during a match. Listening comes back by itself when the game
 returns to the main menu or a new game is started. The same slow look-up tells when a sent match is over
-(``match_over``: the game came back to the main menu after a pick had reached its end), which a queue of
-matches can build on.
+(``match_over``: the game came back to the main menu after a pick had reached its end; its payload tells
+whether "Begin" was confirmed, so the match was played and not backed out of), which the matchday queue builds
+on.
 
 Events: ``('state', state)``; ``('verdict', (kind, Verdict))`` for a check or a refused / accepted send
 (``kind``: 'check', 'send', 'hotkey'); ``('stage', status)`` while a pick runs; ``('picked', final status or
-None)``; ``('match_over', None)``; ``('error', text)``.
+None)``; ``('match_over', played)``; ``('error', text)``.
 """
 
 import threading
@@ -110,7 +111,11 @@ class Session:
         self.emit('state', state)
         if state == MENU and self.picked:
             self.picked = False
-            self.emit('match_over', None)
+            try:
+                played = self.picker.link.status() == B.MATCH_STARTED
+            except L.LinkError:
+                played = False
+            self.emit('match_over', played)
         if state in (NO_GAME, NO_PICKER):
             self.picked = False              # the game was closed: nothing to come back from
 
@@ -140,6 +145,8 @@ class Session:
     def _act(self, kind: str, match) -> None:
         if isinstance(match, str) or match is None:
             self.emit('verdict', (kind, K.Verdict([match or 'no match is set up'])))
+            if kind != 'check':
+                self.picker.beep()
             return
         if kind == 'check':
             self.emit('verdict', (kind, self.picker.check(match)))
@@ -147,6 +154,7 @@ class Session:
         verdict = self.picker.send(match)
         self.emit('verdict', (kind, verdict))
         if not verdict.ok:
+            self.picker.beep()               # the user is looking at the game: its own "refused" sound
             return
         final = self.picker.wait(on_stage=lambda status: self.emit('stage', status))
         if final in B.FINAL:

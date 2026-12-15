@@ -486,11 +486,6 @@ class CharacterGridTab(OptionsTabsMixin, GridTexturesMixin, GridDialogsMixin, Gr
         text, enabled = gui_grid.player_heap_status(state)
         dpg.set_value('grid_player_heap_status', text)
         dpg.configure_item('grid_player_heap_status', color=_OK if enabled else _WARN if enabled is False else _DIM)
-        label, _enable = gui_grid.autopicker_button(state)
-        dpg.configure_item('options_autopicker', label=label)
-        text, on = gui_grid.autopicker_status(state)
-        dpg.set_value('options_autopicker_status', text)
-        dpg.configure_item('options_autopicker_status', color=_OK if on else _DIM)
         dpg.configure_item('options_strike_zone', label=gui_grid.strike_zone_button(state)[0])
         text, on = gui_grid.strike_zone_status(state)
         dpg.set_value('options_strike_zone_status', text)
@@ -1099,7 +1094,7 @@ class CharacterGridTab(OptionsTabsMixin, GridTexturesMixin, GridDialogsMixin, Gr
         options_locked = self._options_locked()
         if dpg.does_item_exist('options_pending'):
             dpg.configure_item('options_pending', show=bool(len(self.pending)))
-            for tag in ('grid_big_memory', 'grid_player_heap', 'options_autopicker', 'options_strike_zone',
+            for tag in ('grid_big_memory', 'grid_player_heap', 'options_strike_zone',
                         'options_copy_now', *(f'options_cheat_{key}' for key, _l, _t in gui_grid.CHEATS)):
                 dpg.configure_item(tag, enabled=not options_locked)
         self._show_cpu_vs_cpu()

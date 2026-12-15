@@ -205,6 +205,35 @@ class CheckTests(unittest.TestCase):
         miis = match(away=team(others=(MII, MII, 0x14, 0x27, 0x19, 0x0E, 0x43, 0x1C)))      # two Miis of one type
         self.assertEqual(K.refusals(miis, game()), [])
 
+    def test_the_matchday_sends_its_next_fixture(self):
+        teams = [team(), home(), team(name='Third')]
+        s = T.Settings(away=teams[0].name, home=teams[1].name, stadium=3, innings=3)
+        V.queue_add(s)
+        s.away, s.stadium, s.night = 'Third', 1, True
+        V.queue_add(s)
+        s.away, s.stadium, s.night = teams[1].name, 0, False            # the Match page moved on
+        self.assertEqual(s.match(teams).away.name, teams[1].name)        # the matchday is off
+        s.queue_on = True
+        first = s.match(teams)
+        self.assertEqual((first.away.name, first.home.name, first.stadium, first.innings),
+                         (teams[0].name, teams[1].name, 3, 3))
+        self.assertTrue(V.queue_advance(s))
+        second = s.match(teams)
+        self.assertEqual((second.away.name, second.stadium, second.night), ('Third', 1, True))
+        self.assertEqual([state for _t, state, _p in V.queue_rows(s, teams)], ['played', 'next'])
+        self.assertEqual(V.queue_rows(s, teams[:2])[1][2], 'no team called "Third"')
+        again = T.Settings.from_dict(json.loads(json.dumps(s.to_dict())))
+        self.assertEqual((again.queue, again.queue_on, again.queue_at), (s.queue, True, 1))
+        self.assertTrue(V.queue_advance(s))
+        self.assertFalse(V.queue_advance(s))
+        self.assertIn('matchday is over', V.match_or_reason(s, teams))
+        V.queue_move(s, 0, 1)
+        self.assertEqual(s.queue[0]['away'], 'Third')
+        V.queue_remove(s, 0)
+        self.assertEqual((len(s.queue), s.queue_at), (1, 1))
+        with self.assertRaisesRegex(T.TeamError, 'matchday entry'):
+            T.Settings.from_dict({**s.to_dict(), 'queue': [{'away': 'x'}]})
+
     def test_matchup_for_the_block(self):
         m = match(mode='p1home', stadium=3, night=True, home_bats_first=True, innings=3, mercy=False, items=False,
                   level='pro')
@@ -214,6 +243,12 @@ class CheckTests(unittest.TestCase):
         self.assertEqual((out.mode, out.stadium, out.night, out.first_bat, out.mercy, out.innings, out.stars,
                           out.items, out.level, out.stop_roster, out.bench_n),
                          ('p1home', 3, True, 1, False, 3, True, False, 1, False, 0))
+        self.assertFalse(out.stop_order)
+        m.stop = 'order'
+        self.assertTrue(K.matchup(m, game()).stop_order)
+        m.stop = 'roster'
+        self.assertIn('stop on screen', ' '.join(m.problems()))
+        self.assertEqual(T.Settings.from_dict(T.Settings(stop='order').to_dict()).stop, 'order')
         away, home_ = out.teams
         self.assertEqual((away.captain, home_.captain), (0, 1))
         self.assertEqual(away.roster, [0x1C, 0x43, 0x0E, 0x19, 0x27, 0x14, 0x17, 0x04])
@@ -539,10 +574,23 @@ class LinkTests(unittest.TestCase):
                 mock.patch.object(L.state, 'display_name', side_effect=lambda c: c['name']['en']):
             facts = L.game_facts(image)
         self.assertEqual(facts.characters, {0: 'Mario', 0x66: 'New'})
-        self.assertEqual(len(facts.captains), L.CAPTAINS)
-        self.assertEqual(facts.captains, tuple(image.u32(L.CAPTAIN_TABLE + 4 * k) for k in range(L.CAPTAINS)))
+        self.assertEqual(len(facts.captains), 12)
+        self.assertEqual(facts.captains, tuple(image.u32(0x806318A8 + 4 * k) for k in range(12)))
+        self.assertEqual(facts.captain_sources, ())
         self.assertEqual((facts.bench, facts.dh, facts.custom_cpu), (0, False, False))
         self.assertEqual(facts.options, (go.TEAM_PICKER_KEY,))
+        self.assertFalse(facts.picker_outdated)
+
+    def test_a_picker_block_of_an_older_version_is_outdated(self):
+        image = picker_image()
+        base = C.block_address(image.u32)
+        self.assertFalse(go.is_outdated(image, go.TEAM_PICKER_KEY))
+        image.write(base + len(B.MAGIC) - 1, bytes([B.MAGIC[-1] - 1]))          # the version byte
+        self.assertTrue(go.is_on(image, go.TEAM_PICKER_KEY))
+        self.assertTrue(go.is_outdated(image, go.TEAM_PICKER_KEY))
+        self.assertFalse(go.is_outdated(dolfile.DolImage(synthetic_dol()), go.TEAM_PICKER_KEY))
+        self.assertIn('outdated stub replaced', ' '.join(go.apply(image, [go.TEAM_PICKER_KEY])))
+        self.assertFalse(go.is_outdated(image, go.TEAM_PICKER_KEY))
 
 
 # --------------------------------------------------------------------------------------------------- picker
@@ -615,6 +663,15 @@ class PickerTests(unittest.TestCase):
         self.assertIn('is off in the output game', self.picker.check(match()).refusals[0])
         os.remove(os.path.join(self.tmp.name, 'main.dol'))
         self.assertIn('is missing', self.picker.check(match()).refusals[0])
+
+    def test_beep_only_reaches_a_game_that_idles_on_the_main_menu(self):
+        base = self.picker.link.block()
+        self.picker.beep()
+        self.assertEqual(self.ram.read_bytes(base + B.BEEP, 1), b'\x01')
+        self.ram.write_bytes(base + B.BEEP, b'\x00')
+        self.ram.write_bytes(base + B.ARMED, b'\x01\x01')                 # a pick is running
+        self.picker.beep()
+        self.assertEqual(self.ram.read_bytes(base + B.BEEP, 1), b'\x00')
 
     def test_wait_reports_stages_up_to_the_end(self):
         self.picker.send(match())
@@ -796,9 +853,13 @@ class ViewTests(unittest.TestCase):
 class FakePicker:
     def __init__(self, link):
         self.link, self.sent, self.verdict, self.final = link, [], K.Verdict(), B.BEGIN_SCREEN
+        self.beeps = 0
 
     def check(self, m):
         return self.verdict
+
+    def beep(self):
+        self.beeps += 1
 
     def send(self, m):
         if self.verdict.ok:
@@ -907,11 +968,24 @@ class SessionTests(unittest.TestCase):
         self.now[0] += S.GAME_POLL
         self.session.step()                                  # (the key is still held: does not fire)
         self.assertEqual(self.names()[-2:], ['state', 'match_over'])
+        self.assertIs(self.events[-1][1], False)             # "Begin" was not confirmed: backed out
         self.assertFalse(self.session.picked)
         self.session.step()
         self.assertEqual(len(self.picker.sent), 1)
         self.tap()
         self.assertEqual(len(self.picker.sent), 2)
+
+    def test_match_over_tells_a_played_match(self):
+        self.session.step()
+        self.tap()
+        self.ram.open_tasks('Select::CSelectTask')
+        self.ram.write_bytes(self.picker.link.block() + B.STATUS, bytes((B.MATCH_STARTED,)))
+        self.now[0] += S.GAME_POLL
+        self.session.step()
+        self.ram.open_tasks('Select::CMainSelModeTask')
+        self.now[0] += S.GAME_POLL
+        self.session.step()
+        self.assertEqual(self.events[-1], ('match_over', True))
 
     def test_a_closed_game_is_no_match_over(self):
         self.session.step()
@@ -953,6 +1027,7 @@ class SessionTests(unittest.TestCase):
         self.session.request('send', match())
         self.session.step()
         self.assertNotIn('picked', self.names())
+        self.assertEqual(self.picker.beeps, 1)               # the game's "refused" sound is asked for
         self.picker.verdict, self.picker.final = K.Verdict(), None
         self.session.request('send', match())
         self.session.step()

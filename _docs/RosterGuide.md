@@ -692,26 +692,17 @@ python start.py --load-roster my_roster.sluggiesroster
   PC tool do nothing on a console. The All-In-One Export leaves the
   game options off; stage CPU vs CPU in Gameplay → CPU vs CPU (Patch Game
   writes it) and set player memory in the Options tab.
-- **The MSS-AutoTeam autopicker** (`_Sluggers Characters Beta External
-  Tool/Autopicker Build`): its released build writes the stadium and the
-  captains at fixed stock heap addresses, so it stops working with the tools'
-  code area just like the Gecko codes above. (Its own Gecko code, the three
-  lines the window asks for, keeps working: nothing here touches those
-  instructions.) The source beside the build (`Autopicker Source`) is
-  patched to follow the game's own pointer instead, and reads an optional
-  `characters.json` next to its `options.json`. Write that file with
-  `py start.py --export-autopicker characters.json` after every roster
-  change: new characters then appear in its team editor and are not taken
-  for Miis. Mii IDs in its `teams.json` shift with the list's length, so
-  re-pick Miis in saved teams afterwards. Rebuild the exe from the patched
-  source (`build.py` there) to use it. Its Gecko code can live in the game
-  files instead of Dolphin: Options tab → **Enable autopicker patch** (or
-  `--game-options --on autopicker`) writes the three lines into `main.dol`;
-  then disable the "team autopicker" Gecko code in Dolphin. The patch
-  changes three instructions in place and adds no code area, so it keeps
-  the game compatible with stock Gecko codes, and it survives roster runs.
-  Without the autopicker running, the lineup screens keep the defaults the
-  game set when the team was picked (the stock lineup reset is skipped).
+- **Sending teams to the game (Team Picker tab):** teams, batting orders,
+  stadium and rules go to the game running in Dolphin without key presses,
+  new characters and added captains included; see
+  `_docs/TeamPickerGuide.md`. Key-press autopickers made for the stock game
+  (MSS-AutoTeam) write the stadium and the captains at fixed stock heap
+  addresses, so they stop working with the tools' code area just like the
+  Gecko codes above. Their saved teams can be imported: Team Picker → Teams
+  → **Import MSS-AutoTeam teams...**. The tools do not write such a tool's
+  Gecko code (the lineup reset patch) into `main.dol`; a game that carries
+  it gets its stock code back the next time game options are written or the
+  roster is patched.
 - **Cheats** (Options tab): the [TNTkryzt] codes found in Dolphin's code
   list, each with its own Enable/Disable button, written into `main.dol`
   right away (or `--game-options --on <key>`): Toy Field 9999 coins

@@ -5,6 +5,7 @@ Actions:
   check     run the start check for the match of the settings; nothing is written to the game
   send      check, then send the match to the game running in Dolphin and follow it to the Begin Screen
   listen    wait for the settings' hotkey (while Dolphin is in front) and send the match on each press; Ctrl+C ends
+  import    add the teams of an MSS-AutoTeam ``teams.json`` (``--from FILE``) to the settings' team file
 
 The settings (``--settings FILE``, default ``_gui/team_picker/settings.json``; ``teams.Settings``) name the team
 file, the two teams, stadium, rules, controller mode, the matchday's CPU level and the hotkey. The game must be
@@ -28,7 +29,7 @@ if _TOOLS_DIR not in sys.path:
 import slogger  # noqa: E402
 
 from AutoPicker import block as B, dolphin_config, dolphin_ram, hotkey as H, link as L, picker as P  # noqa: E402
-from AutoPicker import miis, teams as T  # noqa: E402
+from AutoPicker import migrate, miis, teams as T  # noqa: E402
 
 SOURCE = 'team_picker'
 ROOT = os.path.normpath(os.path.join(_TOOLS_DIR, '..'))
@@ -97,6 +98,35 @@ def _load(settings_path: str):
     return settings, settings.match(T.load(path))
 
 
+def import_teams(settings_path: str, source: str) -> int:
+    """Add the teams of the MSS-AutoTeam file ``source`` to the team file of the settings (written new when it
+    does not exist yet)."""
+    try:
+        if not source:
+            raise T.TeamError('import needs the MSS-AutoTeam teams.json: --from FILE')
+        settings = T.load_settings(settings_path)
+        path = settings.teams_file or os.path.join(os.path.dirname(os.path.abspath(settings_path)),
+                                                   'teams' + T.EXTENSION)
+        if not os.path.isabs(path):
+            path = os.path.join(os.path.dirname(os.path.abspath(settings_path)), path)
+        teams = T.load(path) if os.path.isfile(path) else []
+        new, notes = migrate.read(source, miis.read(_dolphin_user()))
+        added = migrate.add(teams, new)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        T.save(path, teams)
+        if not settings.teams_file:
+            settings.teams_file = path
+            T.save_settings(settings_path, settings)
+    except (T.TeamError, OSError) as exc:
+        slogger.error(str(exc), source=SOURCE)
+        return 1
+    for line in notes:
+        slogger.warning(line, source=SOURCE)
+    slogger.info(f'{len(added)} team{"" if len(added) == 1 else "s"} added to {path}: '
+                 + ', '.join(t.name for t in added), source=SOURCE)
+    return 0
+
+
 def _report(verdict) -> bool:
     for line in verdict.refusals:
         slogger.error(line, source=SOURCE)
@@ -108,7 +138,7 @@ def _report(verdict) -> bool:
 def _describe(match: T.Match) -> str:
     return (f'{match.away.name} at {match.home.name}, {T.STADIUMS[match.stadium][0]}'
             f'{" (night)" if match.night else ""}, {T.MODES.get(match.mode, match.mode)}, '
-            f'{T.LEVEL_NAMES.get(match.level, match.level)}')
+            f'{T.LEVEL_NAMES.get(match.level, match.level)}, stops on: {T.STOPS.get(match.stop, match.stop)}')
 
 
 def _send(picker: P.Picker, match: T.Match) -> bool:
@@ -128,12 +158,15 @@ def _send(picker: P.Picker, match: T.Match) -> bool:
 def main(argv=None) -> int:
     slogger.configure()
     parser = argparse.ArgumentParser(description='The auto team picker: send a match to the game in Dolphin.')
-    parser.add_argument('action', choices=('example', 'check', 'send', 'listen'))
+    parser.add_argument('action', choices=('example', 'check', 'send', 'listen', 'import'))
     parser.add_argument('--settings', default=SETTINGS_FILE, metavar='FILE')
+    parser.add_argument('--from', dest='source', metavar='FILE', help='import: the MSS-AutoTeam teams.json')
     parser.add_argument('--output-dir', default=OUTPUT_DIR, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.action == 'example':
         return write_example()
+    if args.action == 'import':
+        return import_teams(args.settings, args.source)
     picker = P.Picker(L.Link(dolphin_ram), args.output_dir, lambda: miis.read(_dolphin_user()))
     try:
         settings, match = _load(args.settings)

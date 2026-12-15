@@ -238,21 +238,6 @@ class OptionsTabsMixin:
             dpg.add_spacer(height=4)
             dpg.add_separator()
             dpg.add_spacer(height=4)
-            dpg.add_text('Team autopicker')
-            with dpg.group(horizontal=True):
-                dpg.add_button(label=gui_grid.AUTOPICKER_ENABLE, tag='options_autopicker', width=260,
-                               callback=lambda: self._on_autopicker())
-                with dpg.tooltip('options_autopicker'):
-                    dpg.add_text('Writes the Gecko code that the MSS-AutoTeam autopicker asks for straight into '
-                                 'main.dol, so it no longer has to be enabled in Dolphin. It keeps the game from '
-                                 'resetting the lineup the autopicker writes; without the autopicker the lineup '
-                                 'screens keep their stock defaults.', wrap=420)
-                    dpg.add_text('Three instructions are changed in place: it adds no code area, so Gecko codes '
-                                 'made for the stock game keep working.', wrap=420)
-                dpg.add_text('', tag='options_autopicker_status')
-            dpg.add_spacer(height=4)
-            dpg.add_separator()
-            dpg.add_spacer(height=4)
             dpg.add_text('Unused character strike zones')
             with dpg.group(horizontal=True):
                 dpg.add_button(label=gui_grid.STRIKE_ZONE_ENABLE, tag='options_strike_zone', width=260,
@@ -496,22 +481,15 @@ class OptionsTabsMixin:
         stock = choice == gui_grid.PLAYER_HEAP_STOCK_LABEL
         self._run_game_option(command, not stock, 'raised player memory' if stock else f'player memory {choice}')
 
-    def _on_autopicker(self):
-        """Turn the autopicker patch on or off in main.dol right away, like the player memory combo."""
-        if self._options_locked() or self.loader.state is None:
-            return
-        _label, enable = gui_grid.autopicker_button(self.loader.state)
-        self._run_game_option(gui_grid.autopicker_command(enable), enable, 'the autopicker patch')
-
     def _on_strike_zone(self):
-        """Turn the unused characters' strike zone fix on or off in main.dol right away, like the autopicker patch."""
+        """Turn the unused characters' strike zone fix on or off in main.dol right away, like the player memory combo."""
         if self._options_locked() or self.loader.state is None:
             return
         _label, enable = gui_grid.strike_zone_button(self.loader.state)
         self._run_game_option(gui_grid.strike_zone_command(enable), enable, 'the strike zone fix')
 
     def _on_cheat(self, key):
-        """Turn a cheat on or off in main.dol right away, like the autopicker patch."""
+        """Turn a cheat on or off in main.dol right away, like the player memory combo."""
         if self._options_locked() or self.loader.state is None:
             return
         label, enable = gui_grid.cheat_button(self.loader.state, key)

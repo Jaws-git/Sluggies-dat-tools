@@ -4,6 +4,9 @@ Characters are offered by name (``Choices``), from the output game (``check.Game
 not have keeps its place in a team and shows as ``Character 0xNN (not in the game)``. A Mii is one entry, "Mii
 (picked by hand)": the picker leaves that roster slot empty for the user. Every edit keeps a team whole where it
 can: changing a row's position swaps with the row that had it, changing the captain swaps the captains' rows.
+
+The Captains page edits a draft of the game's added captains (``Captains/table.py``): a list of ``[character,
+stock captain index it borrows from]``, written to the game as one ``--captains`` command.
 """
 
 import os
@@ -24,6 +27,7 @@ DH_DEFAULT, DH_PITCHER, DH_OFF = 'Game default', 'Bats for the pitcher', 'No des
 STADIUM_NAMES = tuple(name for name, _day, _night in T.STADIUMS)
 MODE_LABELS = tuple(T.MODES.values())
 LEVEL_LABELS = tuple(T.LEVEL_NAMES.values())
+STOP_LABELS = tuple(T.STOPS.values())
 INNINGS_LABELS = tuple(str(n) for n in T.INNINGS)
 NO_GAME = K.Game({}, ())
 
@@ -180,6 +184,122 @@ def add_bench(team: T.Team, game: K.Game) -> bool:
         return False
     team.bench.append(T.Player(free[0]))
     return True
+
+
+# ---- added captains -------------------------------------------------------------------------------------------
+
+STOCK_CAPTAINS = 12                          # the game's own captains: indices 0..11, never changed
+MAX_CAPTAINS = 64                            # ``Captains/table.MAX_CAPTAINS``
+
+
+def added_captains(game: K.Game) -> list:
+    """The game's added captains as a draft: ``[character, source]`` per captain index 12 and up."""
+    return [[cid, source] for cid, source in zip(game.captains[STOCK_CAPTAINS:], game.captain_sources)]
+
+
+def captain_candidates(game: K.Game, draft: list) -> list[int]:
+    """The characters that can still be added: every character of the game that is no captain yet, by id."""
+    taken = set(game.captains[:STOCK_CAPTAINS]) | {cid for cid, _source in draft}
+    return [cid for cid in sorted(game.characters) if cid not in taken and not T.is_mii(cid)]
+
+
+def add_captain(game: K.Game, draft: list, cid: int, source: int = 0) -> bool:
+    if cid not in captain_candidates(game, draft) or STOCK_CAPTAINS + len(draft) >= MAX_CAPTAINS:
+        return False
+    draft.append([cid, source])
+    return True
+
+
+def move_captain(draft: list, index: int, delta: int) -> None:
+    target = index + delta
+    if 0 <= target < len(draft):
+        draft[index], draft[target] = draft[target], draft[index]
+
+
+def captain_command(game: K.Game, draft: list) -> tuple:
+    """The ``start.py`` arguments that make ``draft`` the game's added captains (without the characters the game
+    lacks)."""
+    draft = [(cid, source) for cid, source in draft if cid in game.characters]
+    if not draft:
+        return ('--captains-off',)
+    stock = game.captains[:STOCK_CAPTAINS]
+    return ('--captains', *(f'0x{cid:02X}:0x{stock[source]:02X}' for cid, source in draft))
+
+
+def captain_notes(game: K.Game, draft: list, teams: list) -> list[str]:
+    """What the user should know about ``draft`` before it is written: captains whose character the game lacks,
+    and teams whose captain the draft drops."""
+    out = [f'Character 0x{cid:02X} is not in the game: it is left out when the list is written.'
+           for cid, _source in draft if cid not in game.characters]
+    kept = set(game.captains[:STOCK_CAPTAINS]) | {cid for cid, _source in draft}
+    for team in teams:
+        if team.captain in game.captains and team.captain not in kept:
+            out.append(f'Team "{team.name}" loses its captain {game.name(team.captain)}: the picker will refuse '
+                       'it.')
+    return out
+
+
+# ---- the matchday (a queue of fixtures) -------------------------------------------------------------------------
+
+def queue_add(settings: T.Settings) -> None:
+    """The match set up on the Match page becomes the matchday's last fixture."""
+    settings.queue.append({'away': settings.away, 'home': settings.home, 'stadium': settings.stadium,
+                           'night': settings.night})
+
+
+def queue_remove(settings: T.Settings, index: int) -> None:
+    del settings.queue[index]
+    if index < settings.queue_at:
+        settings.queue_at -= 1
+
+
+def queue_move(settings: T.Settings, index: int, delta: int) -> None:
+    """Swap two fixtures; the "next" mark stays on its place in the list."""
+    target = index + delta
+    if 0 <= target < len(settings.queue):
+        settings.queue[index], settings.queue[target] = settings.queue[target], settings.queue[index]
+
+
+def queue_advance(settings: T.Settings) -> bool:
+    """A match of the matchday was played: the next fixture is up. False when the matchday is not what is sent."""
+    if not settings.queued or settings.queue_at >= len(settings.queue):
+        return False
+    settings.queue_at += 1
+    return True
+
+
+def fixture_text(row: dict) -> str:
+    return (f'{row["away"] or "?"} at {row["home"] or "?"}, {STADIUM_NAMES[row["stadium"]]}'
+            if 0 <= row['stadium'] < len(STADIUM_NAMES) else f'{row["away"]} at {row["home"]}') + \
+        (' (night)' if row['night'] else '')
+
+
+def queue_rows(settings: T.Settings, teams: list) -> list:
+    """Per fixture ``(text, state, problem)``: state 'played', 'next' or 'later'; problem: why it cannot be sent
+    as it is ('' when it can)."""
+    names = {t.name.casefold() for t in teams}
+    out = []
+    for k, row in enumerate(settings.queue):
+        missing = [n for n in (row['away'], row['home']) if n.casefold() not in names]
+        problem = ''
+        if missing:
+            problem = 'no team called ' + ', '.join(f'"{n}"' for n in missing)
+        elif not 0 <= row['stadium'] < len(T.STADIUMS) or not T.STADIUMS[row['stadium']][2 if row['night'] else 1]:
+            problem = 'this stadium has no such game'
+        state = 'played' if k < settings.queue_at else 'next' if k == settings.queue_at else 'later'
+        out.append((fixture_text(row), state, problem))
+    return out
+
+
+def queue_status(settings: T.Settings) -> str:
+    if not settings.queue:
+        return 'No matches yet: set one up on the Match page, then add it here.'
+    if not settings.queue_on:
+        return 'The matchday is off: "Send to game" and the hotkey send the match of the Match page.'
+    if settings.queue_at >= len(settings.queue):
+        return 'The matchday is over: every match was played.'
+    return (f'Match {settings.queue_at + 1} of {len(settings.queue)} is next: "Send to game" and the hotkey send '
+            'it. The next one is up when the game is back on the main menu after a played match.')
 
 
 # ---- the match and its files ----------------------------------------------------------------------------------

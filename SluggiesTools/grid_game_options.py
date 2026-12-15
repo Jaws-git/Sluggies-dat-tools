@@ -1,6 +1,6 @@
 """Game option toggles of the CPU vs CPU, Extras and Options tabs (no Dear PyGui): for each option its key,
 button label, status line, the staged ``game_option`` edit or the ``--game-options`` command. Covers
-CPU vs CPU and CPU management, close plays, the CPU fixes, the extras, the mercy rule, the autopicker, the
+CPU vs CPU and CPU management, close plays, the CPU fixes, the extras, the mercy rule, the
 strike zone, the cheats and the player memory levels.
 
 The tabs themselves are drawn by ``gui_options_tabs``. Reached through ``gui_grid``.
@@ -248,7 +248,7 @@ EXTRAS_MISC = (
     ('night_music', 'Day/night music themes',
      'Port of "Day/Night Music Themes" [C^2]: night matches at Mario Stadium, Wario City, Yoshi Park, Peach Ice '
      'Garden and DK Jungle play other music; day matches keep the stock music. Unlike the Gecko code it also works '
-     'for matches the autopicker sets up. It adds code to main.dol, like CPU vs CPU.'),
+     'for matches the team picker sets up. It adds code to main.dol, like CPU vs CPU.'),
     ('challenge_coins', 'Challenge mode 999 coins',
      'Port of "Challenge Mode - Press B+2 to get 999 Coins" [Master Kirby]: in challenge mode, hold B + 2 on '
      'controller 1 to set your coins to 999. Unlike the Gecko code it finds the coins when a roster expansion moves '
@@ -362,34 +362,8 @@ def mercy_rule_status(state, pending=None) -> tuple[str, bool | None]:
     return f'Mercy rule: {level} runs' + suffix, True
 
 
-# Team autopicker: the MSS-AutoTeam Gecko code written into main.dol (GameOptions/game_options.AUTOPICKER_PATCHES).
-AUTOPICKER_KEY = 'autopicker'
-AUTOPICKER_ENABLE = 'Enable autopicker patch'
-AUTOPICKER_DISABLE = 'Disable autopicker patch'
-
-
-def autopicker_button(state) -> tuple[str, bool]:
-    """The autopicker button's label and whether it enables."""
-    on = AUTOPICKER_KEY in (_game_options(state) or [])
-    return (AUTOPICKER_DISABLE, False) if on else (AUTOPICKER_ENABLE, True)
-
-
-def autopicker_command(enable: bool) -> tuple:
-    return ('--game-options', '--on' if enable else '--off', AUTOPICKER_KEY)
-
-
-def autopicker_status(state) -> tuple[str, bool | None]:
-    """The status label beside the button and whether the patch is on (None: not known)."""
-    options = _game_options(state)
-    if options is None:
-        return 'Autopicker patch: unknown', None
-    if AUTOPICKER_KEY in options:
-        return 'Autopicker patch: on (disable the "team autopicker" Gecko code in Dolphin)', True
-    return 'Autopicker patch: off', False
-
-
 # Unused character strike zones: the "Fix Unused Character Strikezone Heights" Gecko code, in main.dol
-# (GameOptions/game_options.STRIKE_ZONE_FIX); written right away like the autopicker patch.
+# (GameOptions/game_options.STRIKE_ZONE_FIX); written right away like the player memory levels.
 STRIKE_ZONE_KEY = 'unused_strike_zones'
 STRIKE_ZONE_ENABLE = 'Enable strike zone fix'
 STRIKE_ZONE_DISABLE = 'Disable strike zone fix'
@@ -416,7 +390,7 @@ def strike_zone_status(state) -> tuple[str, bool | None]:
 
 
 # Cheats (Options tab): the [TNTkryzt] codes of Dolphin's code list, in main.dol (GameOptions/game_options.py,
-# "cheats"); untested. Written right away like the autopicker patch: (option key, label after Enable / Disable,
+# "cheats"); untested. Written right away like the strike zone fix: (option key, label after Enable / Disable,
 # tooltip).
 CHEATS = (
     ('toy_field_coins', 'Toy Field 9999 coins',

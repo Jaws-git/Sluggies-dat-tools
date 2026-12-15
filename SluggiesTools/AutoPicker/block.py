@@ -9,7 +9,8 @@ Layout (big-endian; "hooks" = written by the resident code)::
   +0x00  MAGIC          8 bytes
   +0x08  ARMED          u8   1: pick. The hooks act only while ARMED and COMPLETE are both 1 and clear both
   +0x09  COMPLETE       u8   1: the body below is whole
-  +0x0A  STATUS         u8   hooks: the last stage passed (``STAGES``)
+  +0x0A  STATUS         u8   hooks: the last stage passed (``STAGES``). After a pick's end (``FINAL``) only
+                             ``MATCH_STARTED`` follows: "Begin" was confirmed
   +0x0B  CPU_PENDING    u8   hooks: controllers 1-4 go to the CPU when "Begin" is confirmed
   +0x0C  CPU            u8   1: CPU vs CPU (controller 1 keeps a team until "Begin": a Begin Screen without a
                              controller on a team cannot be operated)
@@ -20,6 +21,10 @@ Layout (big-endian; "hooks" = written by the resident code)::
   +0x12  COUNTER        u16  hooks: frames left of that wait
   +0x14  STADIUM        u8   0..8
   +0x15  NIGHT          u8
+  +0x16  STOP_ORDER     u8   1: set batting order and positions and stop on that screen, unconfirmed (0: go
+                             on to the Begin Screen)
+  +0x17  BEEP           u8   1: play the game's "refused" sound once on the main menu (a start the tool
+                             refused); the mode hook clears it. Zero in every sent body
   +0x18  RULES          5 bytes -> match settings +8..+0xC: first bat, mercy, innings, stars, items
   +0x20  LEVEL          u32  -> match settings +0x10 (3 Rookie .. 0 All-Star, 4 the custom CPU level)
   +0x24  PLAYERS        8 bytes -> match settings +0x14..+0x1B: captain index x 2, leading controller x 2,
@@ -46,11 +51,11 @@ never starts a pick.
 import struct
 from dataclasses import dataclass, field
 
-MAGIC = b'SLGPICK\x03'
+MAGIC = b'SLGPICK\x04'
 ARMED, COMPLETE, STATUS, CPU_PENDING = 0x08, 0x09, 0x0A, 0x0B
 BODY = 0x0C
 CPU, STOP_ROSTER, MII_PHASE, MII_N, MII_WAIT, COUNTER = 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x12
-STADIUM, NIGHT = 0x14, 0x15
+STADIUM, NIGHT, STOP_ORDER, BEEP = 0x14, 0x15, 0x16, 0x17
 RULES, LEVEL, PLAYERS = 0x18, 0x20, 0x24
 BENCH_N, BENCH_PTR, DHSEL_PTR, DHSEL = 0x2C, 0x30, 0x38, 0x3C
 TEAMS, TEAM_SIZE = 0x40, 0x70
@@ -71,13 +76,15 @@ INNINGS = (1, 3, 5, 7, 9)
 
 # STATUS values
 (IDLE, MODE_DONE, STADIUM_DONE, EXPLANATION_DONE, CAPTAINS_DONE, ROSTER_DONE, ORDER_DONE, BEGIN_SCREEN,
- ROSTER_STOP, MII_FAILED) = range(10)
+ ROSTER_STOP, MII_FAILED, ORDER_STOP, MATCH_STARTED) = range(12)
 STAGES = {IDLE: 'waiting for the main menu', MODE_DONE: 'Exhibition chosen', STADIUM_DONE: 'stadium set',
           EXPLANATION_DONE: 'explanation screen passed', CAPTAINS_DONE: 'captains and controllers set',
           ROSTER_DONE: 'rosters filled', ORDER_DONE: 'batting order and positions set',
           BEGIN_SCREEN: 'stopped on the Begin Screen', ROSTER_STOP: 'stopped on the roster screen',
-          MII_FAILED: 'a Mii could not be loaded: stopped on the roster screen'}
-FINAL = (BEGIN_SCREEN, ROSTER_STOP, MII_FAILED)
+          MII_FAILED: 'a Mii could not be loaded: stopped on the roster screen',
+          ORDER_STOP: 'stopped on the batting order screen',
+          MATCH_STARTED: '"Begin" confirmed: the match starts'}
+FINAL = (BEGIN_SCREEN, ROSTER_STOP, MII_FAILED, ORDER_STOP)
 
 # controller mode -> (leading controller per team, team of controllers 1-4, CPU flag). Player 1 is controller 1,
 # player 2 controller 2. "cpu": controller 1 holds team 0 until "Begin" is confirmed.
@@ -115,6 +122,7 @@ class Matchup:
     items: bool = True
     level: int = 2
     stop_roster: bool = False
+    stop_order: bool = False                         # stop on the batting order / positions screen
     bench_n: int = 0                                 # the running game's bench size (0: no bench written)
     bench_ptrs: tuple = (0, 0)
     dhsel_ptr: int = 0
@@ -175,7 +183,7 @@ def body(m: Matchup) -> bytes:
     leads, pads, cpu = MODES[m.mode]
     out = bytearray(SIZE)
     out[CPU], out[STOP_ROSTER] = int(cpu), int(bool(m.stop_roster))
-    out[STADIUM], out[NIGHT] = m.stadium, int(bool(m.night))
+    out[STADIUM], out[NIGHT], out[STOP_ORDER] = m.stadium, int(bool(m.night)), int(bool(m.stop_order))
     out[RULES:RULES + 5] = bytes((m.first_bat, int(bool(m.mercy)), m.innings, int(bool(m.stars)), int(bool(m.items))))
     struct.pack_into('>I', out, LEVEL, m.level)
     out[PLAYERS:PLAYERS + 8] = bytes((m.teams[0].captain, m.teams[1].captain, *leads, *pads))
@@ -199,5 +207,5 @@ def writes(m: Matchup) -> list:
     """``[(offset, bytes)]`` in the order they must reach the game's block: disarm, the body, COMPLETE, ARMED.
 
     CPU_PENDING is the hooks' own and stays: a pick armed on the Begin Screen of a CPU vs CPU pick must not turn
-    that match into player 1 vs CPU (seen in Dolphin, 2026-12-14)."""
+    that match into player 1 vs CPU."""
     return [(ARMED, bytes(CPU_PENDING - ARMED)), (BODY, body(m)), (COMPLETE, b'\x01'), (ARMED, b'\x01')]

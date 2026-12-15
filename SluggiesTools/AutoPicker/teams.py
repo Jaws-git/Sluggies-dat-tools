@@ -44,6 +44,8 @@ LEVEL_NAMES = {'rookie': 'Rookie', 'veteran': 'Veteran', 'pro': 'Pro', 'all-star
 MODES = {'cpu': 'CPU vs CPU', 'p1away': 'Player 1 (away) vs CPU', 'p1home': 'CPU vs Player 1 (home)',
          'pvp': 'Player 1 (away) vs Player 2 (home)'}
 INNINGS = (1, 3, 5, 7, 9)
+# where a pick stops and hands over to the user
+STOPS = {'begin': '"Begin" Screen', 'order': 'Positions/Batting Order Screen'}
 
 
 class TeamError(ValueError):
@@ -226,6 +228,7 @@ class Match:
     stars: bool = True
     items: bool = True
     level: str = 'veteran'               # LEVELS
+    stop: str = 'begin'                  # STOPS
 
     @property
     def teams(self) -> tuple:
@@ -238,6 +241,8 @@ class Match:
             out += [f'{side} team "{team.name}": {p}' for p in team.problems()]
         if self.mode not in MODES:
             out.append(f'controller mode {self.mode!r} (known: {", ".join(MODES)})')
+        if self.stop not in STOPS:
+            out.append(f'stop on screen {self.stop!r} (known: {", ".join(STOPS)})')
         if self.level not in LEVELS:
             out.append(f'CPU level {self.level!r} (known: {", ".join(LEVELS)})')
         if self.innings not in INNINGS:
@@ -252,7 +257,7 @@ class Match:
 # ---- match settings: what the tool remembers between sessions and the command line reads -------------------------
 
 SETTINGS_FORMAT = 'sluggies-team-picker'
-DEFAULT_HOTKEY = 'Ctrl+Shift+P'
+DEFAULT_HOTKEY = 'Ctrl+Shift+T'
 
 
 @dataclass
@@ -270,11 +275,17 @@ class Settings:
     stars: bool = True
     items: bool = True
     level: str = 'veteran'
+    stop: str = 'begin'                  # STOPS: the screen a pick stops on
     hotkey: str = DEFAULT_HOTKEY
     listen: bool = False                 # the GUI listens for the hotkey
+    # the matchday: fixtures ({'away', 'home', 'stadium', 'night'}) sent one after the other with the settings'
+    # rules, controllers, CPU level and stop; ``queue_at`` is the next one
+    queue: list = field(default_factory=list)
+    queue_on: bool = False
+    queue_at: int = 0
 
     _FIELDS = ('teams_file', 'away', 'home', 'mode', 'stadium', 'night', 'home_bats_first', 'innings', 'mercy',
-               'stars', 'items', 'level', 'hotkey', 'listen')
+               'stars', 'items', 'level', 'stop', 'hotkey', 'listen', 'queue', 'queue_on', 'queue_at')
 
     def to_dict(self) -> dict:
         return {'format': SETTINGS_FORMAT, 'version': VERSION, **{k: getattr(self, k) for k in self._FIELDS}}
@@ -291,14 +302,38 @@ class Settings:
                 if isinstance(default, bool) != isinstance(value, bool) or not isinstance(value, type(default)):
                     raise TeamError(f'team picker settings: {key} = {value!r}')
                 setattr(out, key, value)
+        for row in out.queue:
+            if (not isinstance(row, dict) or not isinstance(row.get('away'), str)
+                    or not isinstance(row.get('home'), str) or isinstance(row.get('stadium'), bool)
+                    or not isinstance(row.get('stadium'), int) or not isinstance(row.get('night'), bool)):
+                raise TeamError(f'team picker settings: matchday entry {row!r}')
+        if out.queue_at < 0:
+            raise TeamError(f'team picker settings: queue_at = {out.queue_at!r}')
         return out
 
+    @property
+    def queued(self) -> bool:
+        """The matchday is what gets sent (on, and it has fixtures)."""
+        return bool(self.queue_on and self.queue)
+
+    def fixture(self) -> dict:
+        """Who meets where next: the matchday's next fixture, or the settings' own match."""
+        if not self.queued:
+            return {'away': self.away, 'home': self.home, 'stadium': self.stadium, 'night': self.night}
+        if self.queue_at >= len(self.queue):
+            raise TeamError('the matchday is over: every match of it was played (restart it on the Matchday '
+                            'page, or turn it off)')
+        return self.queue[self.queue_at]
+
     def match(self, teams: list) -> Match:
-        """The match these settings describe, with the two teams taken from ``teams`` by name."""
-        if not self.away or not self.home:
+        """The match these settings describe (the matchday's next fixture when it is on), with the two teams
+        taken from ``teams`` by name."""
+        f = self.fixture()
+        if not f['away'] or not f['home']:
             raise TeamError('the away or the home team is not chosen')
-        return Match(find(teams, self.away), find(teams, self.home), self.mode, self.stadium, self.night,
-                     self.home_bats_first, self.innings, self.mercy, self.stars, self.items, self.level)
+        return Match(find(teams, f['away']), find(teams, f['home']), self.mode, f['stadium'], f['night'],
+                     self.home_bats_first, self.innings, self.mercy, self.stars, self.items, self.level,
+                     self.stop)
 
 
 def load_settings(path: str) -> Settings:

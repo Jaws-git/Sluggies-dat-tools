@@ -30,6 +30,7 @@ COMMANDS = (
     (('--save-roster', 'smoke_test.sluggiesroster'), None, (0, 1)),   # Roster/ packs
     (('--patch', 'smoke_test_missing.sluggie'), None, (0, 1)),    # model lookup, texture_helper
     (('--team-picker', 'check'), None, (0, 1)),                   # AutoPicker/: ctypes, winreg, configparser
+    (('--captains-off', '--dry-run'), None, (0, 1)),              # Captains/
 )
 BROKEN = ('Traceback (most recent call last)', 'ModuleNotFoundError', 'ImportError', 'No module named')
 

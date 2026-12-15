@@ -8,6 +8,11 @@ Dear PyGui is ``AutoPicker/view.py``, the thread that talks to the game ``AutoPi
   Screen. "Check" only checks. Refusals are listed in red, nothing is written to the game then.
 * **Teams**: the teams of the team file (``.sluggiesteams``): batting order, positions, stars, bench, designated
   hitter. Every edit is saved to the file at once.
+* **Matchday**: a list of fixtures (teams, stadium, day / night) sent one after the other with the Match page's
+  rules; the next one is up when the game is back on the main menu after a played match (``match_over``).
+* **Captains**: the game's captain table. The twelve stock captains are fixed; more characters can be added as
+  captains (``Captains/``), each borrowing logo, portrait and star gains from a stock captain. The list is a
+  draft until "Write to game" writes it to ``main.dol`` (right away, like the game option's button).
 
 The hotkey is live only while the game is on the main menu and Dolphin's window is in front; during a match the
 keyboard is not read. The settings are kept in ``_gui/team_picker/settings.json``.
@@ -19,7 +24,7 @@ import dearpygui.dearpygui as dpg
 
 import gui_unpack
 from AutoPicker import block as B, dolphin_config, dolphin_ram, hotkey as H, link as L, picker as P
-from AutoPicker import miis as M, session as S, teams as T, view
+from AutoPicker import migrate, miis as M, session as S, teams as T, view
 from GameOptions import game_options
 
 _TEXT = (220, 220, 220, 255)
@@ -28,7 +33,7 @@ _OFF = (115, 115, 115, 255)
 _WARN = (255, 210, 90, 255)
 _OK = (120, 220, 140, 255)
 _ERROR = (255, 120, 110, 255)
-ENABLE, DISABLE = 'Enable team picker', 'Disable team picker'
+ENABLE, DISABLE, UPDATE = 'Enable team picker', 'Disable team picker', 'Update team picker'
 STATE_COLORS = {S.NO_GAME: _DIM, S.NO_PICKER: _WARN, S.MENU: _OK, S.AWAY: _DIM}
 NAME_W, COMBO_W = 300, 260
 # Fixed heights (the panes scroll): a pane that fills the window would take the room the console gets when
@@ -61,6 +66,8 @@ class TeamPickerTab:
         self.hotkey_error = ''
         self._shown = None
         self._dol = None
+        self.captain_draft = []                # the Captains page's list: [character, source] per added captain
+        self.captain_base = []                 # ... as the output game has it
         self.grid.on_state_read.append(self.refresh)
 
     # ------------------------------------------------------------------ build
@@ -83,8 +90,12 @@ class TeamPickerTab:
             with dpg.tab_bar(tag='tp_pages'):
                 with dpg.tab(label='Match', tag='tp_match_page'):
                     self._build_match()
+                with dpg.tab(label='Matchday', tag='tp_matchday_page'):
+                    self._build_matchday()
                 with dpg.tab(label='Teams', tag='tp_teams_page'):
                     self._build_teams()
+                with dpg.tab(label='Captains', tag='tp_captains_page'):
+                    self._build_captains()
         with dpg.theme(tag='tp_off_theme'):                  # the hotkey field while "Listen" is off
             with dpg.theme_component(dpg.mvAll):
                 dpg.add_theme_color(dpg.mvThemeCol_Text, _OFF)
@@ -129,6 +140,12 @@ class TeamPickerTab:
                                   'level', list(T.LEVELS)[view.LEVEL_LABELS.index(v)]))
                 dpg.add_text('One level for the whole matchday.', color=_DIM)
             with dpg.table_row():
+                dpg.add_text('Stop on screen')
+                dpg.add_combo(tag='tp_stop', items=list(view.STOP_LABELS), width=COMBO_W,
+                              callback=lambda _s, v: self._on_setting(
+                                  'stop', list(T.STOPS)[view.STOP_LABELS.index(v)]))
+                dpg.add_text('Where the pick hands over to you. The rules are set either way.', color=_DIM)
+            with dpg.table_row():
                 dpg.add_text('Innings')
                 dpg.add_combo(tag='tp_innings', items=list(view.INNINGS_LABELS), width=80,
                               callback=lambda _s, v: self._on_setting('innings', int(v)))
@@ -147,7 +164,7 @@ class TeamPickerTab:
                     dpg.add_text('', tag='tp_hotkey_note', color=_DIM)
         with dpg.tooltip('tp_hotkey'):
             dpg.add_text('Click, then press the combination: a key alone or with Ctrl, Shift and Alt, for '
-                         'example Ctrl+Shift+P or Alt+F8. Esc or a click elsewhere keeps the old one. Pick one that '
+                         'example Ctrl+Shift+T or Alt+F8. Esc or a click elsewhere keeps the old one. Pick one that '
                          'does nothing else in Dolphin or the game.', wrap=420)
         with dpg.tooltip('tp_listen'):
             dpg.add_text('While ticked, pressing the hotkey in Dolphin sends the match, as "Send to game" does. '
@@ -161,17 +178,108 @@ class TeamPickerTab:
             dpg.add_button(label='Check', tag='tp_check', width=110, height=44,
                            callback=lambda: self._on_act('check'))
             dpg.add_text('', tag='tp_progress', color=_DIM)
+        dpg.add_text('', tag='tp_queue_note', color=_OK, wrap=1100)
         with dpg.tooltip('tp_check'):
             dpg.add_text('Runs the same check as "Send to game" and lists what would refuse the match. Nothing '
                          'is written to the game.', wrap=380)
         dpg.add_text('', tag='tp_refusals', color=_ERROR, wrap=1200)
         dpg.add_text('', tag='tp_notes', color=_WARN, wrap=1200)
 
+    def _build_matchday(self):
+        dpg.add_text('A matchday is a list of matches played one after the other. Set a match up on the Match page '
+                     '(teams, stadium, day or night) and add it here. While the matchday is on, "Send to game" and '
+                     'the hotkey send its next match; rules, controllers, CPU level and "Stop on screen" are the '
+                     'Match page\'s, the same for every match.', color=_DIM, wrap=1100)
+        with dpg.group(horizontal=True):
+            dpg.add_checkbox(label='Play the matchday', tag='tp_queue_on',
+                             callback=lambda _s, v: self._on_queue('on', bool(v)))
+            dpg.add_button(label='Add the match of the Match page', tag='tp_queue_add',
+                           callback=lambda: self._on_queue('add'))
+            dpg.add_button(label='Start over', tag='tp_queue_restart', callback=lambda: self._on_queue('restart'))
+            dpg.add_button(label='Clear', tag='tp_queue_clear', callback=lambda: self._on_queue('clear'))
+        dpg.add_text('', tag='tp_queue_status', color=_DIM, wrap=1100)
+        with dpg.child_window(tag='tp_queue', height=EDITOR_H - 90, border=False):
+            pass
+
+    def _draw_matchday(self):
+        s = self.settings
+        dpg.set_value('tp_queue_on', s.queue_on)
+        dpg.set_value('tp_queue_status', view.queue_status(s))
+        note = ''
+        if s.queued:
+            note = ('The matchday is on: every match of it was played.' if s.queue_at >= len(s.queue) else
+                    f'The matchday is on: match {s.queue_at + 1} of {len(s.queue)} is sent ('
+                    + view.fixture_text(s.queue[s.queue_at]) + '), not the teams and stadium chosen above.')
+        dpg.set_value('tp_queue_note', note)
+        dpg.configure_item('tp_queue_status', color=_OK if s.queued and s.queue_at < len(s.queue) else _DIM)
+        dpg.configure_item('tp_queue_add', enabled=bool(s.away and s.home))
+        dpg.delete_item('tp_queue', children_only=True)
+        rows = view.queue_rows(s, self.teams)
+        if not rows:
+            return
+        with dpg.table(parent='tp_queue', header_row=True, policy=dpg.mvTable_SizingFixedFit, borders_innerH=True):
+            for label in ('', 'Match', '', 'Order', ''):
+                dpg.add_table_column(label=label)
+            for k, (text, state, problem) in enumerate(rows):
+                colour = _OFF if state == 'played' else _TEXT
+                with dpg.table_row():
+                    dpg.add_text(f'{k + 1}', color=colour)
+                    dpg.add_text(text, color=_WARN if problem else colour)
+                    dpg.add_text(problem or {'played': 'played', 'next': 'next', 'later': ''}[state],
+                                 color=_WARN if problem else _OK if state == 'next' else _OFF)
+                    with dpg.group(horizontal=True):
+                        dpg.add_button(label='Up', small=True, user_data=k, enabled=k > 0,
+                                       callback=lambda _s, _a, n: self._on_queue('up', n))
+                        dpg.add_button(label='Down', small=True, user_data=k, enabled=k < len(rows) - 1,
+                                       callback=lambda _s, _a, n: self._on_queue('down', n))
+                    with dpg.group(horizontal=True):
+                        dpg.add_button(label='Play next', small=True, user_data=k, enabled=state != 'next',
+                                       callback=lambda _s, _a, n: self._on_queue('next', n))
+                        dpg.add_button(label='Remove', small=True, user_data=k,
+                                       callback=lambda _s, _a, n: self._on_queue('remove', n))
+
+    def _on_queue(self, what, value=None):
+        s = self.settings
+        if what == 'on':
+            s.queue_on = value
+        elif what == 'add':
+            view.queue_add(s)
+        elif what == 'restart':
+            s.queue_at = 0
+        elif what == 'clear':
+            s.queue, s.queue_at = [], 0
+        elif what in ('up', 'down'):
+            view.queue_move(s, value, -1 if what == 'up' else 1)
+        elif what == 'next':
+            s.queue_at = value
+        elif what == 'remove':
+            view.queue_remove(s, value)
+        self._queue_changed()
+
+    def _queue_changed(self):
+        self._clear_verdict()
+        self._save_settings()
+        self._configure_session()
+        self._draw_matchday()
+
     def _build_teams(self):
         with dpg.group(horizontal=True):
             dpg.add_button(label='Open team file...', tag='tp_file_open', callback=lambda: self._pick_file('open'))
             dpg.add_button(label='New team file...', tag='tp_file_new', callback=lambda: self._pick_file('new'))
             dpg.add_button(label='Save a copy as...', tag='tp_file_copy', callback=lambda: self._pick_file('copy'))
+            for tag, text in (('tp_file_open', 'Use another team file: its teams replace the list below.'),
+                              ('tp_file_new', 'Start an empty team file and use it from now on.'),
+                              ('tp_file_copy', 'Save these teams to a second file, as a backup or to share. '
+                                               'The tab keeps working on the current file.')):
+                with dpg.tooltip(tag):
+                    dpg.add_text(text, wrap=420)
+            dpg.add_button(label='Import MSS-AutoTeam teams...', tag='tp_file_import',
+                           callback=lambda: self._pick_file('import'))
+            with dpg.tooltip('tp_file_import'):
+                dpg.add_text('Adds the teams of an MSS-AutoTeam teams.json to this team file (that file is only '
+                             'read). Batting order and positions are kept; stars, bench and designated hitter '
+                             'start empty. Miis are looked up in the Mii database of the Dolphin in Maintenance.',
+                             wrap=420)
             dpg.add_text('', tag='tp_file', color=_DIM)
         dpg.add_text('', tag='tp_file_error', color=_ERROR, wrap=1200)
         with dpg.group(horizontal=True):
@@ -184,6 +292,27 @@ class TeamPickerTab:
                     dpg.add_button(label='Delete', tag='tp_team_delete', callback=lambda: self._on_team_delete())
             with dpg.child_window(tag='tp_editor', height=EDITOR_H, border=False):
                 pass
+
+    def _build_captains(self):
+        dpg.add_text('The game knows a team by its captain. Its twelve captains are fixed; here more characters '
+                     'become captains, so the picker can send a team led by any of them. An added captain is not '
+                     'on the game\'s own captain select screen (only the picker reaches it), and it borrows the '
+                     'team logo, emblem, portrait, star gains and chance jingle of one of the twelve. Its star '
+                     'moves are its own stats ("captain", star pitch and star swing in the Stat Editor).',
+                     color=_DIM, wrap=1100)
+        with dpg.child_window(tag='tp_captains', height=EDITOR_H - 40, border=False):
+            pass
+        with dpg.group(horizontal=True):
+            dpg.add_button(label='Write to game', tag='tp_captains_write', width=170, height=36,
+                           callback=lambda: self._on_captains_write())
+            dpg.bind_item_theme('tp_captains_write', 'primary_theme')
+            dpg.add_button(label='Undo changes', tag='tp_captains_undo', height=36,
+                           callback=lambda: self._on_captains_undo())
+            dpg.add_text('', tag='tp_captains_status', color=_DIM)
+        with dpg.tooltip('tp_captains_write'):
+            dpg.add_text('Writes the captain list to main.dol in 3_Output_Dat right away. Adding the first captain '
+                         'adds a code area, so Gecko codes made for the stock game stop working. Deploy the files '
+                         'and restart the game afterwards.', wrap=420)
 
     # ------------------------------------------------------------------ files
     def _teams_path(self):
@@ -237,6 +366,10 @@ class TeamPickerTab:
             self.app.pick_files('tp_open_dialog', 'Open a team file', filters, self._on_open_file,
                                 initial_dir=folder, remember=view.DIR_SETTING)
             return
+        if what == 'import':
+            self.app.pick_files('tp_open_dialog', 'Import teams from an MSS-AutoTeam teams.json',
+                                [('MSS-AutoTeam teams', '*.json'), ('All files', '*.*')], self._on_import_file)
+            return
         title = 'New team file' if what == 'new' else 'Save a copy of the teams as'
         self.app.pick_files('tp_save_dialog', title, filters,
                             self._on_new_file if what == 'new' else self._on_copy_file, initial_dir=folder,
@@ -258,6 +391,28 @@ class TeamPickerTab:
             self.app.toast.error('The team file was not read.', hint=None)
         else:
             self.app.toast.ok(f'Team file opened: {os.path.basename(path)}')
+
+    def _on_import_file(self, paths):
+        path = next((p for p in paths if p and os.path.isfile(p)), None)
+        if path is None or self.teams_error:
+            return
+        try:
+            new, notes = migrate.read(path, self._miis())
+        except T.TeamError as exc:
+            self.app.log_line(f'[team picker] {exc}', _WARN)
+            self.app.toast.error('The teams were not imported.')
+            return
+        added = migrate.add(self.teams, new)
+        for line in notes:
+            self.app.log_line(f'[team picker] {line}', _WARN)
+        if added:
+            self.team = added[0]
+        self._teams_changed()
+        count = f'{len(added)} team{"" if len(added) == 1 else "s"} imported'
+        if notes:
+            self.app.toast.warn(count + ': see the log for what to check.')
+        else:
+            self.app.toast.ok(count + '.')
 
     def _on_new_file(self, paths):
         if not paths or not paths[0]:
@@ -300,6 +455,10 @@ class TeamPickerTab:
         except L.LinkError as exc:
             self.game, self.game_error = view.NO_GAME, str(exc)
         self.choices = view.Choices(self.game)
+        base = view.added_captains(self.game)
+        if self.captain_draft == self.captain_base or self.game_error:
+            self.captain_draft = [list(row) for row in base]       # no unwritten changes: follow the game
+        self.captain_base = base
         self._redraw()
 
     def on_open(self):
@@ -314,14 +473,107 @@ class TeamPickerTab:
         self._draw_match()
         self._draw_team_list()
         self._draw_editor()
+        self._draw_matchday()
+        self._draw_captains()
         self._draw_top()
         self._shown = None
 
+    def _draw_captains(self):
+        dpg.delete_item('tp_captains', children_only=True)
+        game, c, draft = self.game, self.choices, self.captain_draft
+        stock = list(game.captains[:view.STOCK_CAPTAINS])
+        if len(stock) < view.STOCK_CAPTAINS:
+            dpg.add_text(self.game_error or 'The output game could not be read.', parent='tp_captains', color=_DIM)
+            return
+        sources = [c.label(cid) for cid in stock]
+        with dpg.group(parent='tp_captains'):
+            with dpg.table(header_row=True, policy=dpg.mvTable_SizingFixedFit, borders_innerH=True):
+                for label in ('Index', 'Captain', 'Borrows from', 'Order', ''):
+                    dpg.add_table_column(label=label)
+                for index, cid in enumerate(stock):
+                    with dpg.table_row():
+                        dpg.add_text(str(index), color=_DIM)
+                        dpg.add_text(c.label(cid), color=_DIM)
+                        dpg.add_text('the game\'s own captain', color=_OFF)
+                        dpg.add_text('')
+                        dpg.add_text('')
+                for k, (cid, source) in enumerate(draft):
+                    with dpg.table_row():
+                        dpg.add_text(str(view.STOCK_CAPTAINS + k))
+                        dpg.add_text(c.label(cid))
+                        dpg.add_combo(items=sources, default_value=sources[source], width=COMBO_W, user_data=k,
+                                      callback=lambda _s, v, n: self._set_captain_source(n, sources.index(v)))
+                        with dpg.group(horizontal=True):
+                            dpg.add_button(label='Up', small=True, user_data=k, enabled=k > 0,
+                                           callback=lambda _s, _a, n: self._move_captain(n, -1))
+                            dpg.add_button(label='Down', small=True, user_data=k, enabled=k < len(draft) - 1,
+                                           callback=lambda _s, _a, n: self._move_captain(n, 1))
+                        dpg.add_button(label='Remove', small=True, user_data=k,
+                                       callback=lambda _s, _a, n: self._remove_captain(n))
+            candidates = [c.label(cid) for cid in view.captain_candidates(game, draft)]
+            with dpg.group(horizontal=True):
+                dpg.add_combo(tag='tp_captain_new', items=candidates, width=COMBO_W,
+                              default_value=candidates[0] if candidates else '')
+                dpg.add_button(label='Add captain',
+                               enabled=bool(candidates) and view.STOCK_CAPTAINS + len(draft) < view.MAX_CAPTAINS,
+                               callback=lambda: self._add_captain(dpg.get_value('tp_captain_new')))
+            notes = view.captain_notes(game, draft, self.teams)
+            dpg.add_text('\n'.join(notes), color=_WARN, show=bool(notes), wrap=1000)
+
+    def _captains_edited(self):
+        self._draw_captains()
+        self._shown = None
+
+    def _set_captain_source(self, index, source):
+        self.captain_draft[index][1] = source
+        self._captains_edited()
+
+    def _move_captain(self, index, delta):
+        view.move_captain(self.captain_draft, index, delta)
+        self._captains_edited()
+
+    def _remove_captain(self, index):
+        del self.captain_draft[index]
+        self._captains_edited()
+
+    def _add_captain(self, label):
+        cid = self.choices.cid(label) if label else None
+        if cid is not None and view.add_captain(self.game, self.captain_draft, cid):
+            self._captains_edited()
+
+    def _on_captains_undo(self):
+        self.captain_draft = [list(row) for row in self.captain_base]
+        self._captains_edited()
+
+    def _on_captains_write(self):
+        if self.grid._options_locked() or self.game_error:
+            self.app.toast.warn('Not now: a command is running or edits are pending on the Character grid tab.')
+            return
+        command = view.captain_command(self.game, self.captain_draft)
+
+        def done(code, _output):
+            if code == 0:
+                self.captain_draft = [list(row) for row in self.captain_base]      # follow the game again
+            self.refresh()
+            if code != 0:
+                self.app.log_line('[team picker] the captains were not written: see the log above.', _WARN)
+                self.app.toast.error('The captains were not written.')
+                return
+            self.app.toast.ok('Captains written. Deploy the files and restart the game.')
+            if self.grid._deploying():
+                self.grid._deploy(patched=True)
+        if not self.app.run_chain([command], on_done=done):
+            self.app.toast.warn('Not started: another command is running. Try again when it is done.')
+
     def _draw_top(self):
         on = game_options.TEAM_PICKER_KEY in self.game.options
-        dpg.configure_item('tp_option', label=DISABLE if on else ENABLE)
+        outdated = on and self.game.picker_outdated
+        dpg.configure_item('tp_option', label=UPDATE if outdated else DISABLE if on else ENABLE)
         if self.game_error:
             text, color = self.game_error, _WARN
+        elif outdated:
+            text, color = ('Team picker: the one in 3_Output_Dat is from an older version of the tool and cannot '
+                           'be used. Update it, deploy the files and restart the game.'), _WARN
         elif on:
             text, color = 'Team picker: on in 3_Output_Dat (deploy the files and restart the game to use it)', _OK
         else:
@@ -360,6 +612,7 @@ class TeamPickerTab:
         dpg.configure_item('tp_night', enabled=day and night)
         dpg.set_value('tp_mode', T.MODES.get(s.mode, view.MODE_LABELS[0]))
         dpg.set_value('tp_level', T.LEVEL_NAMES.get(s.level, view.LEVEL_LABELS[1]))
+        dpg.set_value('tp_stop', T.STOPS.get(s.stop, view.STOP_LABELS[0]))
         dpg.set_value('tp_innings', str(s.innings))
         for key in ('mercy', 'stars', 'items', 'home_bats_first'):
             dpg.set_value(f'tp_{key}', getattr(s, key))
@@ -586,6 +839,7 @@ class TeamPickerTab:
         self._save_settings()
         self._configure_session()
         self._draw_match()
+        self._draw_matchday()
 
     def _parse_hotkey(self):
         try:
@@ -679,7 +933,7 @@ class TeamPickerTab:
         if self.grid._options_locked() or self.game_error:
             self.app.toast.warn('Not now: a command is running or edits are pending on the Character grid tab.')
             return
-        enable = game_options.TEAM_PICKER_KEY not in self.game.options
+        enable = game_options.TEAM_PICKER_KEY not in self.game.options or self.game.picker_outdated
         command = ('--game-options', '--on' if enable else '--off', game_options.TEAM_PICKER_KEY)
 
         def done(code, _output):
@@ -731,7 +985,15 @@ class TeamPickerTab:
                 dpg.set_value('tp_progress', text)
                 self.app.toast.ok(text)
         elif name == 'match_over':
-            self.app.log_line('[team picker] the game is back on the main menu.', _DIM)
+            self.app.log_line('[team picker] the game is back on the main menu'
+                              + (' after the match.' if payload else ' (the match was not started).'), _DIM)
+            if payload and view.queue_advance(self.settings):
+                self._queue_changed()
+                s = self.settings
+                if s.queue_at < len(s.queue):
+                    self.app.toast.ok(f'Matchday: match {s.queue_at + 1} of {len(s.queue)} is next.')
+                else:
+                    self.app.toast.ok('Matchday: every match was played.')
         elif name == 'error':
             self.app.log_line(f'[team picker] {payload}', _WARN)
 
@@ -743,18 +1005,24 @@ class TeamPickerTab:
         if dpg.get_frame_count() % 30 == 0 and not self.app.busy and self._dol_key() != self._dol:
             self.refresh()
         shown = (self.state, self.settings.listen, self.hotkey is not None, self.app.busy,
-                 bool(self.teams_error), self.team is not None)
+                 bool(self.teams_error), self.team is not None, self.captain_draft != self.captain_base)
         if shown == self._shown:
             return
         self._shown = shown
-        state, listening, has_hotkey, busy, file_bad, has_team = shown
+        state, listening, has_hotkey, busy, file_bad, has_team, captains_changed = shown
+        dpg.configure_item('tp_captains_write', enabled=captains_changed and not busy)
+        dpg.configure_item('tp_captains_undo', enabled=captains_changed)
+        dpg.set_value('tp_captains_status', 'Changes not written to the game yet.' if captains_changed
+                      else f'{len(self.captain_base)} added captain{"" if len(self.captain_base) == 1 else "s"} '
+                           'in 3_Output_Dat.')
+        dpg.configure_item('tp_captains_status', color=_WARN if captains_changed else _DIM)
         text = S.STATE_TEXT.get(state, 'Open this tab or tick "Listen for the hotkey" to look for the game.')
         if listening and has_hotkey:
             text += (f'  Hotkey {self.hotkey.text}: ' + ('listening.' if state == S.MENU else 'paused.'))
         dpg.set_value('tp_state', text)
         dpg.configure_item('tp_state', color=STATE_COLORS.get(state, _DIM))
         dpg.configure_item('tp_option', enabled=not busy)
-        for tag in ('tp_team_new', 'tp_file_copy'):
+        for tag in ('tp_team_new', 'tp_file_copy', 'tp_file_import'):
             dpg.configure_item(tag, enabled=not file_bad)
         for tag in ('tp_team_copy', 'tp_team_delete'):
             dpg.configure_item(tag, enabled=has_team and not file_bad)

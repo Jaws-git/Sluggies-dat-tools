@@ -210,6 +210,30 @@ class StubTests(unittest.TestCase):
                 self.assertEqual(g.changed(before), set(), s.label)
                 g.sim.w8(TASK + state, 0)
 
+    def test_commit_stub_marks_the_match_of_a_finished_pick_as_started(self):
+        for status, after in ((B.BEGIN_SCREEN, B.MATCH_STARTED), (B.ORDER_STOP, B.MATCH_STARTED),
+                              (B.ROSTER_STOP, B.MATCH_STARTED), (B.IDLE, B.IDLE), (B.ORDER_DONE, B.ORDER_DONE)):
+            g = Game(matchup(), armed=False)
+            g.sim.w8(BASE + B.STATUS, status)
+            g.run(C.COMMIT)
+            self.assertEqual(g.block(B.STATUS), after)
+        self.assertNotIn(B.MATCH_STARTED, B.FINAL)
+
+    def test_a_refused_start_plays_the_menus_sound_once(self):
+        g = Game(matchup(), armed=False)
+        calls = []
+        g.sim.w32(R13 + C.SOUND_PLAYER, 0x80AB0000)
+        g.sim.calls[C.SOUND_PLAY] = lambda sim: calls.append(tuple(sim.r[3:7]))
+        g.sim.w8(BASE + B.BEEP, 1)
+        before = dict(g.sim.mem)
+        g.run(C.MODE)
+        self.assertEqual(calls, [(0x80AB0000, C.SOUND_REFUSED, 0, 1)])
+        self.assertEqual(g.changed(before), {BASE + B.BEEP})
+        self.assertEqual(g.block(B.BEEP), 0)
+        g.run(C.MODE)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(B.body(matchup())[B.BEEP - B.BODY], 0)          # a sent match never beeps
+
     def test_only_complete_or_only_armed_does_not_pick(self):
         for flags in (b'\x01\x00', b'\x00\x01'):
             g = Game(matchup())
@@ -479,6 +503,18 @@ class StubTests(unittest.TestCase):
         g.run(C.ORDER)                                   # a second frame in state 5 changes nothing
         self.assertEqual(g.sim.mem, once)
 
+    def test_order_stub_can_stop_on_its_screen(self):
+        default = (list(reversed(AWAY.lineup)), list(reversed(HOME.lineup)))
+        g = self.order_game(matchup(stop_order=True), default)
+        g.run(C.ORDER)
+        self.assertEqual((g.entries(0), g.entries(1)), (AWAY.lineup, HOME.lineup))
+        self.assertEqual(g.sim.read(R13 + C.ORDER_CONFIRMED[0], 2), b'\x00\x00')       # the user confirms
+        self.assertEqual((g.block(B.STATUS), g.block(B.ARMED, 2)), (B.ORDER_STOP, b'\x00\x00'))
+        self.assertIn(B.ORDER_STOP, B.FINAL)
+        once = dict(g.sim.mem)
+        g.run(C.ORDER)                                   # disarmed: the user's own changes stay
+        self.assertEqual(g.sim.mem, once)
+
     def test_order_stub_with_duplicates_and_a_missing_character(self):
         nine = B.Team(0, [0] * 8, [(0x00, p, int(p == 4)) for p in range(9)])
         missing = B.Team(1, HOME.roster, [(0x7F, 0, 1)] + HOME.lineup[1:])
@@ -580,10 +616,10 @@ class OptionTests(unittest.TestCase):
         self.assertEqual(go.detect(self.image), [])
 
     def test_next_to_other_options_and_through_their_rebuild(self):
-        go.apply(self.image, ['cpu_vs_cpu', KEY, 'autopicker'])
-        self.assertEqual(set(go.detect(self.image)), {'cpu_vs_cpu', KEY, 'autopicker'})
+        go.apply(self.image, ['cpu_vs_cpu', KEY, 'all_items'])
+        self.assertEqual(set(go.detect(self.image)), {'cpu_vs_cpu', KEY, 'all_items'})
         go.remove(self.image, ['cpu_vs_cpu'])            # no roster: the sections are rebuilt from what is on
-        self.assertEqual(set(go.detect(self.image)), {KEY, 'autopicker'})
+        self.assertEqual(set(go.detect(self.image)), {KEY, 'all_items'})
         base = self.block()
         self.assertEqual(base, dhs.TEXT_BASE + dhs.MARKER_SIZE)
         self.assertEqual(self.image.read(base, B.SIZE), B.empty())

@@ -22,12 +22,15 @@ DH_VALUES = {T.DH_PITCHER: -2, T.DH_OFF: -1}         # Bench/layout.DH_PITCHER /
 class Game:
     characters: dict                                 # character id -> name, every character the game offers
     captains: tuple                                  # the captain table: character id per captain index
+    captain_sources: tuple = ()                      # per added captain (index 12 and up): the stock captain
+    #                                                  index it borrows from (``Captains/table.py``)
     bench: int = 0                                   # bench slots per team (0: no bench)
     dh: bool = False                                 # the bench has the designated hitter
     bench_ptrs: tuple = (0, 0)                       # each team's bench pick entries
     dhsel_ptr: int = 0
     options: tuple = ()                              # the game options that are on (their keys)
     custom_cpu: bool = False                         # the custom CPU level is in the game
+    picker_outdated: bool = False                    # the team picker's code is an older version's
 
     def name(self, cid: int) -> str:
         return self.characters.get(cid) or f'character 0x{cid:02X}'
@@ -40,7 +43,8 @@ def _team_refusals(side: str, team: T.Team, game: Game) -> list[str]:
     if unknown:
         out.append(f'{what}: the game has no character ' + ', '.join(f'0x{cid:02X}' for cid in unknown))
     if not T.is_mii(team.captain) and team.captain in game.characters and team.captain not in game.captains:
-        out.append(f'{what}: {game.name(team.captain)} is not one of the game\'s captains')
+        out.append(f'{what}: {game.name(team.captain)} is not one of the game\'s captains (add it on the Captains '
+                   'page)')
     if len(team.bench) > game.bench:
         out.append(f'{what}: {len(team.bench)} bench players, ' + (
             f'the game\'s bench has {game.bench}' if game.bench else 'the game has no bench'))
@@ -146,7 +150,8 @@ def matchup(match: T.Match, game: Game, miis=()) -> B.Matchup:
         sides.append(B.Team(game.captains.index(team.captain), roster, lineup, [(p.id, p.star) for p, _m in bench],
                             slots, [None if mii is None else mii.slot for _p, mii in bench]))
     out = B.Matchup(tuple(sides), match.mode, match.stadium, match.night, int(match.home_bats_first), match.mercy,
-                    match.innings, match.stars, match.items, T.LEVELS[match.level], stop_roster=by_hand)
+                    match.innings, match.stars, match.items, T.LEVELS[match.level], stop_roster=by_hand,
+                    stop_order=match.stop == 'order')
     if game.bench:
         out.bench_n, out.bench_ptrs = game.bench, tuple(game.bench_ptrs)
         if game.dh and game.dhsel_ptr and any(t.dh is not None for t in match.teams):

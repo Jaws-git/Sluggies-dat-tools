@@ -31,8 +31,10 @@ the registry, starts loading its model and returns the registry id; a handle {0,
 ``MII_CONTROL_VT``, handle} are allocated and ``MII_SET`` puts the pair into the team slot (type id, one use).
 A bench Mii (``T_MII`` entries 8..) goes into the team's bench entry (``BENCH_PTR``) the same way.
 The list is released again. A Mii that is not found or not loaded: disarmed, ``MII_FAILED``, the screen stays.
+             With ``STOP_ORDER`` nothing is confirmed: disarmed, ``ORDER_STOP``, the screen stays for the user.
   settings   game settings screen (the Begin Screen) update, state +0x25 = 2: disarmed. Nothing is confirmed.
-  commit     the Begin Screen's commit (both sides confirmed): with ``CPU_PENDING``, settings +0x18..+0x1B =
+  commit     the Begin Screen's commit (both sides confirmed): a status of ``BEGIN_SCREEN`` or later becomes
+             ``MATCH_STARTED``; with ``CPU_PENDING``, settings +0x18..+0x1B =
              0xFF (controllers 1-4 to the CPU), flag cleared.
 
 Registers: the three menu stubs and ``captains`` sit on their function's first instruction, ``roster`` / ``order``
@@ -86,6 +88,7 @@ MII_LIST_NEW = 0x803A6608                # (out pair, manager, source 0 = the co
 MII_LIST_READY, MII_LIST_COUNT = 0x803A911C, 0x803A914C      # (list)
 MII_LIST_SLOT = 0x20                     # list virtual: (list, index) -> database slot
 MII_LOAD = 0x803A5FB4                    # (list pair, index) -> registry id, -1 = not loaded
+SOUND_PLAY, SOUND_PLAYER, SOUND_REFUSED = 0x804A7BE8, -0x178, 0x51     # (*(r13-0x178), id, 0, 1), as the menus call it
 MII_SET = 0x8006367C                     # (team slot, reference pair)
 MII_CONTROL_VT = 0x8063B720              # a Mii reference's control block: its deleter frees the registry id
 NEW = 0x805211E0                         # (size) -> memory
@@ -183,7 +186,12 @@ def code(base: int) -> Asm:
     # -- main menu: mode list ------------------------------------------------------------------------------------
     a.label('mode').load_addr(12, base)
     a.lhz(11, B.ARMED, 12).cmplwi(11, B.GO).beq('mode_go')
-    a.li(11, 0).stb(11, B.CPU_PENDING, 12).b('mode_back')
+    a.li(11, 0).stb(11, B.CPU_PENDING, 12)
+    a.lbz(0, B.BEEP, 12).cmpwi(0, 0).beq('mode_back')                # a refused start: the menu's own sound
+    a.stb(11, B.BEEP, 12)
+    a.stwu(1, -0x10, 1).mflr(0).stw(0, 0x14, 1).stw(3, 8, 1)
+    a.lwz(3, SOUND_PLAYER, 13).li(4, SOUND_REFUSED).li(5, 0).li(6, 1).bl(SOUND_PLAY)
+    a.lwz(3, 8, 1).lwz(0, 0x14, 1).mtlr(0).addi(1, 1, 0x10).b('mode_back')
     a.label('mode_go')
     a.lbz(11, MODE_STATE, 3).cmpwi(11, MODE_IDLE).bne('mode_back')
     a.li(11, EXHIBITION).stw(11, MODE_RESULT, 3)
@@ -303,6 +311,10 @@ def code(base: int) -> Asm:
     a.label('order_next')
     a.addi(9, 9, ENTRY).addi(8, 8, 4).addi(7, 7, 1).cmpwi(7, B.LINEUP_ROWS).blt('order_row')
     a.addi(10, 10, 1).cmpwi(10, 2).blt('order_team')
+    a.lbz(0, B.STOP_ORDER, 12).cmpwi(0, 0).beq('order_confirm')
+    a.li(0, 0).sth(0, B.ARMED, 12)                                   # stop here: the user confirms both sides
+    a.li(0, B.ORDER_STOP).stb(0, B.STATUS, 12).b('order_back')
+    a.label('order_confirm')
     a.li(0, 1).stb(0, ORDER_CONFIRMED[0], 13).stb(0, ORDER_CONFIRMED[1], 13)
     a.li(0, B.ORDER_DONE).stb(0, B.STATUS, 12)
     _back(a, ORDER)
@@ -315,6 +327,9 @@ def code(base: int) -> Asm:
 
     # -- "Begin" confirmed ---------------------------------------------------------------------------------------
     a.label('commit').load_addr(4, base)
+    a.lbz(0, B.STATUS, 4).cmpwi(0, B.BEGIN_SCREEN).blt('commit_cpu')     # a pick ended before this "Begin":
+    a.li(0, B.MATCH_STARTED).stb(0, B.STATUS, 4)                          # its match is played (the queue)
+    a.label('commit_cpu')
     a.lbz(0, B.CPU_PENDING, 4).cmpwi(0, 0).beq('commit_back')
     a.li(0, 0).stb(0, B.CPU_PENDING, 4)
     a.lwz(3, SETUP, 13).li(0, -1).stw(0, 0x18, 3)

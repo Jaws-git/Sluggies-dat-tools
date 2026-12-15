@@ -136,33 +136,22 @@ class GameOptionTests(unittest.TestCase):
         for h in go.BY_KEY['cpu_management'].hooks:
             self.assertEqual(self.image.u32(h.site), h.stock)
 
-    def test_autopicker_patches_in_place_without_sections(self):
-        stock = self.image.to_bytes()
-        log = go.apply(self.image, ['autopicker'])
-        self.assertEqual(go.detect(self.image), ['autopicker'])
-        self.assertIn('0x8006AED8', log[-1])
-        for p in go.AUTOPICKER_PATCHES:
-            self.assertEqual(self.image.u32(p.site), p.new)
-        self.assertIsNone(dhs.DolHammerspace.open(self.image))
-        self.assertTrue(gecko_compat.status(self.image.to_bytes()).compatible)
-        self.assertEqual(go.apply(self.image, ['autopicker']), [go.BY_KEY['autopicker'].title + ': already on'])
-        go.remove(self.image, ['autopicker'])
-        self.assertEqual(self.image.to_bytes(), stock)
+    def test_the_lineup_reset_patch_is_removed_by_any_run(self):
+        self.assertNotIn('autopicker', go.BY_KEY)
+        self.assertEqual(go.retire_autopicker(self.image), [])
+        for run in (go.apply, go.remove):
+            for p in go.AUTOPICKER_PATCHES:
+                self.image.write_word(p.site, p.new)
+            self.assertIn('autopicker patch', run(self.image, [])[0])
+            self.assertEqual([self.image.u32(p.site) for p in go.AUTOPICKER_PATCHES],
+                             [p.stock for p in go.AUTOPICKER_PATCHES])
 
-    def test_autopicker_branch_goes_to_the_reset_exit(self):
-        p = go.AUTOPICKER_PATCHES[2]
-        self.assertEqual(ppc.branch_target(p.new, p.site), 0x8006BA58)
-
-    def test_autopicker_survives_turning_hooked_options_off(self):
-        go.apply(self.image, ['autopicker', 'cpu_vs_cpu'])
-        go.remove(self.image, ['cpu_vs_cpu'])     # no roster: the sections go, the patches stay
-        self.assertEqual(go.detect(self.image), ['autopicker'])
-        self.assertIsNone(dhs.DolHammerspace.open(self.image))
-
-    def test_autopicker_refuses_a_foreign_word(self):
-        self.image.write_word(0x800802B4, 0x12345678)
-        with self.assertRaises(go.GameOptionError):
-            go.apply(self.image, ['autopicker'])
+    def test_a_foreign_word_at_the_autopicker_sites_is_left_alone(self):
+        for p in go.AUTOPICKER_PATCHES[:2]:
+            self.image.write_word(p.site, p.new)
+        data = self.image.to_bytes()
+        self.assertEqual(go.retire_autopicker(self.image), [])
+        self.assertEqual(self.image.to_bytes(), data)
 
     def test_stubs_replay_the_stock_word_and_return(self):
         go.apply(self.image, ['cpu_vs_cpu', 'cpu_management'])

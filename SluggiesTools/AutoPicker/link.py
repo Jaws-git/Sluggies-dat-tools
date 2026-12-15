@@ -19,18 +19,19 @@ import struct
 
 try:
     from ..Bench import section as bench_section
+    from ..Captains import table as captain_table
     from ..CustomCpu import engine as custom_cpu
     from ..GameOptions import game_options
     from ..Roster import dol_hammerspace, state
     from . import block as B, check, code as C
 except ImportError:
     from Bench import section as bench_section
+    from Captains import table as captain_table
     from CustomCpu import engine as custom_cpu
     from GameOptions import game_options
     from Roster import dol_hammerspace, state
     from AutoPicker import block as B, check, code as C
 
-CAPTAIN_TABLE, CAPTAINS = 0x806318A8, 12             # u32 character id per captain index
 R13 = 0x807961C0
 TASK_MANAGER = R13 - 0x72C
 MENU_TASKS = ('CMainSelModeTask', 'CMainSelStadiumTask', 'CMainSelSetumeiTask')
@@ -46,9 +47,11 @@ def game_facts(image, dat=None) -> check.Game:
     """What ``main.dol`` (and ``dt_na.dat`` for the names) says about the game."""
     roster = state.read_state(image, dat, blocks=False)
     characters = {c['id']: state.display_name(c) for c in roster['characters']}
-    captains = tuple(image.u32(CAPTAIN_TABLE + 4 * k) for k in range(CAPTAINS))
-    game = check.Game(characters, captains, options=tuple(game_options.detect(image)),
-                      custom_cpu=custom_cpu.is_on(image))
+    captains = captain_table.read_table(image)       # the twelve, then the added captains (their own indices)
+    game = check.Game(characters, captains, tuple(c.source for c in captain_table.detect(image) or ()),
+                      options=tuple(game_options.detect(image)),
+                      custom_cpu=custom_cpu.is_on(image),
+                      picker_outdated=game_options.is_outdated(image, game_options.TEAM_PICKER_KEY))
     deployed = bench_section.detect(image)
     if deployed is not None:
         data_at = bench_section.parse_header(image.read(deployed.base, bench_section.HEADER))[5]
@@ -188,6 +191,10 @@ class Link:
 
     def armed(self) -> bool:
         return self._read(self.block() + B.ARMED, 2) == b'\x01\x01'
+
+    def beep(self) -> None:
+        """Ask the main menu's hook for the game's "refused" sound (played once, on the mode list)."""
+        self._write(self.block() + B.BEEP, b'\x01')
 
     def disarm(self) -> None:
         """Call a pick off. The hooks' own CPU vs CPU flag stays, as in ``block.writes``."""

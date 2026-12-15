@@ -3,18 +3,18 @@
 Each option replaces stock instructions with branches to stubs in the DOL
 hammerspace text section (``Roster/dol_hammerspace.py``), so it works with or
 without a roster injection. An option made of plain patches (``Patch``: a
-word written in place, e.g. the team autopicker's) needs no stub and no
+word written in place, e.g. the cheats') needs no stub and no
 sections, so it keeps the stock memory layout and Gecko code compatibility. Stubs read game state only through ``r13``
 globals, never through fixed heap addresses: the roster expansion raises the
 MEM1 arena start, so the heap addresses that stock-game Gecko codes use point
 at other data in an expanded game.
 
 Incompatible with the community Gecko codes these options port ("CPU vs CPU V2", "CPU vs CPU human
-management"): with them enabled in Dolphin, CPU vs CPU does not start, even on a stock roster
-(2026-10-08). They hook the same sites, so Dolphin overwrites our branches, and they use stock heap
+management"): with them enabled in Dolphin, CPU vs CPU does not start, even on a stock roster.
+They hook the same sites, so Dolphin overwrites our branches, and they use stock heap
 addresses that any DOL hammerspace moves. Users must disable them (``_docs/RosterGuide.md``). The same
-move breaks the released MSS-AutoTeam autopicker (stadium / captains at the stock match settings
-0x811F7698); its patched source follows *(r13-0xB00) instead (``Roster/autopicker_export.py``).
+move breaks any tool that writes the match settings at their stock address 0x811F7698; the team picker
+(``AutoPicker/``) follows *(r13-0xB00) instead.
 
 An option's on/off state is stored in the DOL itself: the option is on when
 all its hook sites branch into our text section and all its patch sites hold
@@ -389,13 +389,14 @@ def _big_heap_option(kb: int) -> Option:
                   group='player_heap')
 
 
-# ----------------------------------------------------------- team autopicker
+# ----------------------------------------------------------- lineup reset patch (not an option)
 #
-# The Gecko code the MSS-AutoTeam autopicker asks for, written into main.dol instead (three plain words, so
-# the DOL keeps the stock memory layout): nop the `bl 0x80069CC0` and `bl Select::CExhiMemOrdTask::Notify`
-# in fn_80080010 (the order screen's update), and branch over fn_8006AEA4's lineup reset to its exit
-# (0x8006BA58), so the lineup the autopicker writes into RAM survives. The autopicker itself still writes
-# its lineup stub at run time (0x800021F0, reached by a `b` at 0x8006AED4).
+# Three words that keep the game from resetting a lineup written into RAM from outside (the Gecko code key-press
+# autopickers ask for): nop the `bl 0x80069CC0` and `bl Select::CExhiMemOrdTask::Notify` in fn_80080010 (the
+# order screen's update), and branch over fn_8006AEA4's lineup reset to its exit (0x8006BA58). Hand-picked teams
+# keep the game's first default lineup with it too. The team picker (``AutoPicker/``) does not need it. No option
+# writes these words; they are known so that a ``main.dol`` that carries them gets its stock code back
+# (``retire_autopicker``: every ``apply`` and ``remove``).
 AUTOPICKER_PATCHES = (Patch(0x800802B4, 0x4BFE9A0D, 0x60000000),     # bl 0x80069CC0 -> nop
                       Patch(0x800802B8, 0x482491B5, 0x60000000),     # bl 0x802C946C -> nop
                       Patch(0x8006AED8, 0x98C3000C, 0x48000B80))     # stb r6,0xC(r3) -> b 0x8006BA58
@@ -930,8 +931,6 @@ OPTIONS = (
            (Hook(INIT_SITE, INIT_STOCK, _hand_fielding_team(0, INIT_STOCK)),
             Hook(FLIP_SITE, FLIP_STOCK, _hand_fielding_team(6, FLIP_STOCK)),
             Hook(STATE_SITE, STATE_STOCK, _defense_change_stub))),
-    Option('autopicker', 'Team autopicker (the MSS-AutoTeam Gecko code, in main.dol)', (),
-           patches=AUTOPICKER_PATCHES),
     Option(TEAM_PICKER_KEY, 'Auto team picker (resident hooks; Sluggies Tools sends the matchup in Dolphin)',
            tuple(Hook(s.site, s.stock, None, s.label) for s in picker_code.SITES), code=picker_code.code),
     Option('triple_take', 'Triple take replays of CPU home runs (CPU vs CPU)', (), patches=TRIPLE_TAKE_PATCHES),
@@ -1139,6 +1138,11 @@ def _group_others(key: str) -> list[str]:
     return [o.key for o in OPTIONS if group and o.group == group and o.key != key]
 
 
+def is_outdated(image: dolfile.DolImage, key: str) -> bool:
+    """The option is on, but its code was written by an older version of the tool (``apply`` replaces it)."""
+    return is_on(image, key) and not _current(image, _option(key))
+
+
 def detect(image: dolfile.DolImage) -> list[str]:
     """Keys of the options that are on in ``image``."""
     return [o.key for o in OPTIONS if is_on(image, o.key)]
@@ -1167,9 +1171,20 @@ def _check_stock(image: dolfile.DolImage, option: Option) -> None:
         _byte_cells(image, b)
 
 
+def retire_autopicker(image: dolfile.DolImage) -> list[str]:
+    """Stock code again where ``main.dol`` carries the lineup reset patch (all three words, or nothing is
+    touched). Returns log lines."""
+    if not all(_patched(image, p) for p in AUTOPICKER_PATCHES):
+        return []
+    for p in AUTOPICKER_PATCHES:
+        image.write_word(p.site, p.stock)
+    return ['the autopicker patch (the lineup reset Gecko code in main.dol) is removed: the Team Picker tab '
+            'replaces it']
+
+
 def apply(image: dolfile.DolImage, keys) -> list[str]:
     """Turn on the options in ``keys`` (others stay as they are). Returns log lines."""
-    log = []
+    log = retire_autopicker(image)
     todo = []
     keys = list(keys)
     for key in keys:
@@ -1291,16 +1306,20 @@ def _unhook(image: dolfile.DolImage, option: Option, vanilla: dolfile.DolImage |
 def remove(image: dolfile.DolImage, keys, vanilla: dolfile.DolImage | None = None) -> list[str]:
     """Turn off the options in ``keys``: their hook sites get the stock words back, their floored rows the roster's
     own values (from ``vanilla``, ``1_Input/main.dol``). Without a roster (sections holding only option stubs) the
-    sections are rebuilt with the stubs of the options still on, or dropped with the arena start back to stock when
-    none is; with a roster the old stubs stay until the next roster run."""
-    log = [f'{_option(key).title}: ' + ('off' if _unhook(image, _option(key), vanilla) else 'already off')
-           for key in keys]
+    sections are rebuilt with the stubs of the options still on (and the added captains, the bench players and the
+    custom CPU level), or dropped with the arena start back to stock when none is; with a roster the old stubs stay
+    until the next roster run."""
+    log = retire_autopicker(image)
+    log += [f'{_option(key).title}: ' + ('off' if _unhook(image, _option(key), vanilla) else 'already off')
+            for key in keys]
     hs = dol_hammerspace.DolHammerspace.open(image)
     if hs is None or hs.has_data:
         return log
     engine = _custom_cpu()
     bench = _bench()
+    captains = _captains()
     custom_cpu = engine.detect(image)       # its section goes with the others: carried like the options
+    added_captains = captains.detect(image)                            # their table and stubs live there too
     deployed_bench = bench.detect(image)    # so does the bench's (its files in dt_na.dat stay as they are)
     still_on = [key for key in detect(image) if BY_KEY[key].hooks]     # plain patches don't live in the sections
     skull_row = image.read(dol_hammerspace.NEG_CHEM_ROW, 2)            # lives in the text section's marker
@@ -1310,17 +1329,22 @@ def remove(image: dolfile.DolImage, keys, vanilla: dolfile.DolImage | None = Non
         engine.unhook(image)
     if deployed_bench is not None:
         bench.unhook(image)
+    if added_captains:
+        captains.unhook(image)
     dol_hammerspace.remove_sections(image)
     if still_on:
         apply(image, still_on)
         if NEG_CHEM_KEY in still_on:
             image.write(dol_hammerspace.NEG_CHEM_ROW, skull_row)
+    if added_captains:
+        captains.apply(image, added_captains)
     if deployed_bench is not None:
         bench.apply_dol(image, deployed_bench.settings, deployed_bench.elements, deployed_bench.message,
                         deployed_bench.owns_layout)
     if custom_cpu is not None:
         engine.apply_dol(image, custom_cpu, vanilla.read if vanilla is not None else None)
-    rebuilt = ((['the options still on'] if still_on else []) + (['the bench players'] if deployed_bench else [])
+    rebuilt = ((['the options still on'] if still_on else []) + (['the added captains'] if added_captains else [])
+               + (['the bench players'] if deployed_bench else [])
                + (['the custom CPU level'] if custom_cpu is not None else []))
     if rebuilt:
         log.append('unused option stubs removed (' + ' and '.join(rebuilt) + ' rebuilt)')
@@ -1336,6 +1360,15 @@ def _bench():
     except ImportError:
         from Bench import section
     return section
+
+
+def _captains():
+    """``Captains/table`` (imported late, like the custom CPU engine)."""
+    try:
+        from ..Captains import table
+    except ImportError:
+        from Captains import table
+    return table
 
 
 def _custom_cpu():
