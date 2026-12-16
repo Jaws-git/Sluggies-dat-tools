@@ -82,6 +82,7 @@ if __package__:
         char_voice_current, char_voice_edit, char_voice_text, characters, choice_index, error_message,
         has_alt_icon, icon_file, icon_note, icon_ref, is_fallback, known_name, name_of, name_problem,
         portrait_tip, rename_prefill, slot_count, species_clip_edit, square_label, square_pack_choices,
+        MII, MII_LABEL, is_mii, is_mii_square, square_kind_label,
         square_pack_edits, square_tooltip, state_problem, state_signature, stats_choices, stats_text,
         stock_luigi_note, view_label, voice_choices, voice_reach, voice_text,
     )
@@ -162,6 +163,7 @@ else:
         char_voice_current, char_voice_edit, char_voice_text, characters, choice_index, error_message,
         has_alt_icon, icon_file, icon_note, icon_ref, is_fallback, known_name, name_of, name_problem,
         portrait_tip, rename_prefill, slot_count, species_clip_edit, square_label, square_pack_choices,
+        MII, MII_LABEL, is_mii, is_mii_square, square_kind_label,
         square_pack_edits, square_tooltip, state_problem, state_signature, stats_choices, stats_text,
         stock_luigi_note, view_label, voice_choices, voice_reach, voice_text,
     )
@@ -260,6 +262,7 @@ __all__ = [
     'prune_staged_clips', 'prune_staged_icons', 'read_game_dir', 'rename_prefill', 'save_command',
     'save_pending_dialog', 'size_doc', 'size_factor', 'size_file', 'size_of', 'size_text', 'slot_count',
     'slot_details', 'slot_dialog', 'source_thumbnail', 'species_clip_edit', 'square_label',
+    'MII', 'MII_LABEL', 'is_mii', 'is_mii_square', 'square_kind_label',
     'square_pack_choices', 'square_pack_edits', 'square_tooltip', 'staged_clip_files', 'staged_game_options',
     'staged_gameplay_items', 'staged_icon_files', 'staged_item_files', 'staged_package_files',
     'staged_stat_files', 'stat_edit', 'stat_edit_risk', 'stat_edits_dialog', 'stat_edits_of',

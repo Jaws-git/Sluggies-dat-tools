@@ -191,6 +191,8 @@ def diff(pack_fp: dict, game_fp: dict) -> list[SlotDiff]:
     out = []
     for key in sorted(set(pack_fp) | set(game_fp), key=_cid):
         p, g = pack_fp.get(key), game_fp.get(key)
+        if p is None and ids.PLAYER_END <= _cid(key) < ids.STOCK_IDS:
+            continue                    # a pack saved before the state listed the Miis: they stay as they are
         if p is None:
             out.append(SlotDiff(_cid(key), GAME_ONLY))
         elif g is None:

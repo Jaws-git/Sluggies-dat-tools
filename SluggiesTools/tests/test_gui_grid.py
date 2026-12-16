@@ -230,7 +230,12 @@ class PortraitTests(unittest.TestCase):
 
     def test_square_tooltip_marks_a_fallback_head(self):
         self.assertFalse(any('Portrait' in line for line in gui_grid.square_tooltip(self.s, 0)))
-        self.assertIn('Portrait: Mii icon', gui_grid.square_tooltip(self.s, 1))
+        self.assertFalse(any('Portrait' in line for line in gui_grid.square_tooltip(self.s, 1)))  # a Mii's own icon
+
+    def test_mii_icon_is_a_mii_s_own(self):
+        self.assertFalse(gui_grid.is_fallback(self.s, 0x50, gui_grid.FRONT))
+        self.assertTrue(gui_grid.is_mii(0x4D) and gui_grid.is_mii(0x64))
+        self.assertFalse(gui_grid.is_mii(0x4C) or gui_grid.is_mii(0x65))
 
     def test_loader_message_without_portraits(self):
         loader = StateLoader(self.state_path)

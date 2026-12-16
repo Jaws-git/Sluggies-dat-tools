@@ -11,8 +11,11 @@ JSON-able dict:
 * ``off_grid``: indices of squares on no cell (``off_grid: True``): Luigi's
   family on the stock grid, which the GUI shows beside the grid so his
   slots stay reachable;
+* ``mii_square``: index of the Miis' square (``kind`` ``'mii'``, on no cell,
+  ``head_index`` None: all 24 Mii IDs, twelve male then twelve female, which
+  the GUI shows as its own tile beside the grid), or None;
 * ``squares``: per square ``kind`` (``'stock'``: a stock species family,
-  ``'new'``: a roster square), ``head_index``, ``head`` (the character the
+  ``'new'``: a roster square, ``'mii'``), ``head_index``, ``head`` (the character the
   square shows), ``members`` (its wheel, in wheel order), ``voice`` (the
   base character whose voice the head speaks with: selector byte 2, through
   the stock squares' voice swaps, ``voices.py``) and ``voice_set`` (the voice
@@ -21,7 +24,7 @@ JSON-able dict:
 * ``characters``: per member ``id``, ``name`` (``{'en', 'fr', 'sp'}`` or
   None, as the name table holds it), ``default_name`` (a spare row whose
   table text is still the stock "#N/A": its usual name, e.g. "Black
-  Kritter"; else None), ``template`` (new IDs), ``model_dir`` (with
+  Kritter"; a Mii: its colour name, e.g. "Purple Female Mii"; else None), ``template`` (new IDs), ``model_dir`` (with
   ``own_model_dir``: a new ID's own directory, ``model_source``: whose files
   it holds), ``stats``
   (whose stats it plays with: the configured stats source, else the
@@ -80,6 +83,13 @@ except ImportError:
     import wheels
 
 VERSION = 1
+
+# The Miis (IDs 0x4D-0x64): twelve colours male, then the same twelve female. Their name table text is just "Mii",
+# so the state names them by colour (``default_name``).
+MII_IDS = tuple(range(ids.PLAYER_END, ids.STOCK_IDS))
+MII_COLOURS = ('Red', 'Orange', 'Yellow', 'Light-Green', 'Green', 'Blue', 'Light-Blue', 'Pink', 'Purple', 'Brown',
+               'White', 'Black')
+MII_NAMES = {cid: f'{MII_COLOURS[k % 12]} {"Male" if k < 12 else "Female"} Mii' for k, cid in enumerate(MII_IDS)}
 
 
 class StateError(ValueError):
@@ -383,6 +393,12 @@ def read_state(image: dolfile.DolImage, dat=None, blocks: bool = True) -> dict:
             squares.append({'kind': 'stock', 'head_index': h, 'head': heads[h],
                             'members': _ordered(members, order.get(h, [])), 'voice': voice, 'voice_set': voice_set,
                             'clip_ids': species_clip_ids(h), 'off_grid': True})
+    mii_square = None
+    miis = [c for c in MII_IDS if c not in on_squares]
+    if miis:                              # the Miis: one square on no cell (the GUI's Mii tile), never a grid square
+        mii_square = len(squares)
+        squares.append({'kind': 'mii', 'head_index': None, 'head': miis[0], 'members': miis, 'voice': miis[0],
+                        'voice_set': None, 'clip_ids': {}, 'off_grid': True})
 
     text = read_names(image, dat)
     mnames = {int(k): v for k, v in (mf or {}).get('names', {}).items()}
@@ -395,7 +411,7 @@ def read_state(image: dolfile.DolImage, dat=None, blocks: bool = True) -> dict:
                                 f'{mnames[cid].get("en")!r}')
             template = new_ids[cid]['template'] if cid in new_ids else None
             default = (wheels.SPARE_NAMES.get(cid) if name is not None and name.get('en') == wheels.SPARE_TEXT
-                       else None)
+                       else MII_NAMES.get(cid))
             own = own_dirs.get(cid)
             voice, char_voice, clip_ids, pack = own_voice(cid)
             characters.append({'id': cid, 'name': name, 'default_name': default, 'template': template,
@@ -409,7 +425,8 @@ def read_state(image: dolfile.DolImage, dat=None, blocks: bool = True) -> dict:
     _model_blocks(image, dat if blocks else None, characters, warnings)
     icons_read = _resolve_icons(image, dat, mf, characters, warnings)
     return {'version': VERSION, 'kind': 'stock' if mf is None else 'expanded', 'shape': [cols, rows],
-            'luigi_own_square': luigi, 'cells': cell_index, 'off_grid': off_grid, 'squares': squares,
+            'luigi_own_square': luigi, 'cells': cell_index, 'off_grid': off_grid, 'mii_square': mii_square,
+            'squares': squares,
             'characters': characters,
             'names_read': text is not None, 'icons_read': icons_read, 'warnings': warnings}
 

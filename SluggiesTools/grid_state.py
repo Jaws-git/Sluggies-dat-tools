@@ -417,8 +417,9 @@ def icon_file(state: dict, state_path: str, cid: int, view: str, check: bool = T
 
 
 def is_fallback(state: dict, cid: int, view: str) -> bool:
+    """Whether a portrait is not the slot's own (a Mii's Mii icon is its own: Miis have no portrait records)."""
     ref = icon_ref(state, cid, view)
-    return bool(ref) and ref['source'] != 'own'
+    return bool(ref) and ref['source'] != 'own' and not (ref['source'] == 'mii' and is_mii(cid))
 
 
 def icon_note(state: dict, cid: int, view: str) -> str:
@@ -438,7 +439,26 @@ def icon_note(state: dict, cid: int, view: str) -> str:
     return 'shows the "?" icon'
 
 
+MII = 'mii'                              # a square's ``kind``: the Miis (Roster/state.py), the grid's Mii tile
+MII_LABEL = 'Miis'
+
+
+def is_mii(cid: int) -> bool:
+    return MII_START <= cid < MII_END
+
+
+def is_mii_square(state: dict, index: int) -> bool:
+    return state['squares'][index]['kind'] == MII
+
+
+def square_kind_label(state: dict, index: int) -> str:
+    """``Stock square``, ``New square`` or ``Mii square``."""
+    return {'stock': 'Stock', MII: 'Mii'}.get(state['squares'][index]['kind'], 'New') + ' square'
+
+
 def square_label(state: dict, index: int) -> str:
+    if is_mii_square(state, index):
+        return MII_LABEL
     return name_of(state, state['squares'][index]['head'])
 
 
@@ -449,7 +469,11 @@ def slot_count(state: dict, index: int) -> int:
 
 def square_tooltip(state: dict, index: int) -> list[str]:
     sq = state['squares'][index]
-    lines = [f'{"Stock" if sq["kind"] == "stock" else "New"} square: {name_of(state, sq["head"])}',
+    if sq['kind'] == MII:
+        return ['Miis: twelve colours, male and female (click to open)',
+                'Not a grid square: the game draws the Miis from the player\'s Mii list.',
+                'Members:'] + [f'  {hex_id(m)}  {name_of(state, m)}' for m in sq['members']]
+    lines = [f'{square_kind_label(state, index)}: {name_of(state, sq["head"])}',
              f'Voice: {name_of(state, sq["voice"])} ({hex_id(sq["voice"])})',
              'Members:'] + [f'  {hex_id(m)}  {name_of(state, m)}' for m in sq['members']]
     if is_fallback(state, sq['head'], FRONT):
@@ -484,7 +508,8 @@ def animations_text(char: dict) -> str | None:
 # Portrait replacement
 # --------------------------------------------------------------------------
 
-MII_START, NEW_START = 0x4D, 0x66    # Mii IDs have no portrait records (Roster/slot_plan.has_portrait_records)
+# Miis: 0x4D-0x64 (MII_END exclusive); they have no portrait records (Roster/slot_plan.has_portrait_records)
+MII_START, MII_END, NEW_START = 0x4D, 0x65, 0x66
 IMAGE_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.bmp', '.gif', '.tga', '.webp')   # the picker's filter only
 IMAGE_PATTERNS = ';'.join('*' + ext for ext in IMAGE_EXTENSIONS)
 IMAGE_FILTERS = [('Images', IMAGE_PATTERNS), ('All files', '*.*')]

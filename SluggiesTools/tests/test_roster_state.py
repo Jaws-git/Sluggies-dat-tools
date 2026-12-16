@@ -64,10 +64,23 @@ class StockTests(unittest.TestCase):
         result = state.read_state(image_for_grid())
         self.assertEqual((result['kind'], result['shape'], result['luigi_own_square']), ('stock', [10, 4], False))
         self.assertEqual(cells_of(result), [HEADS[h] for h in STOCK_MAP])
-        self.assertTrue(all(sq['kind'] == 'stock' for sq in result['squares']))
+        self.assertTrue(all(sq['kind'] == 'stock' for sq in result['squares'] if sq['kind'] != 'mii'))
         self.assertEqual(members_of(result, 0x06), [0x06, 0x42, 0x43])   # the synthetic Yoshi wheel
         self.assertEqual(result['warnings'], [])
         self.assertFalse(result['names_read'])
+
+    def test_miis_are_one_square_on_no_cell(self):
+        """The 24 Miis (twelve male, twelve female) are one off-grid square, named by colour."""
+        result = state.read_state(image_for_grid())
+        index = result['mii_square']
+        miis = result['squares'][index]
+        self.assertEqual((miis['kind'], miis['members']), ('mii', list(range(0x4D, 0x65))))
+        self.assertNotIn(index, result['cells'])
+        self.assertNotIn(index, result['off_grid'])
+        by_id = {c['id']: c for c in result['characters']}
+        self.assertEqual(by_id[0x4D]['default_name'], 'Red Male Mii')
+        self.assertEqual(by_id[0x61]['default_name'], 'Purple Female Mii')
+        self.assertEqual(by_id[0x61]['square'], index)
 
     def test_stock_luigi_is_listed_off_grid(self):
         """The stock grid has no Luigi square; his family is an off-grid square so the GUI can reach it."""

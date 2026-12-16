@@ -59,10 +59,15 @@ PACK_DIR_SETTING = 'grid_last_pack_dir'         # the GUI settings key: the fold
 ITEM_DIR_SETTING = 'grid_last_item_dir'         # the GUI settings key: the folder the last item model .sluggie came from
 STADIUM_DIR_SETTING = 'grid_last_stadium_dir'   # the same for the last stadium model .sluggie
 MODEL_FILE_DIRS = {gui_grid.ITEM: ITEM_DIR_SETTING, gui_grid.STADIUM: STADIUM_DIR_SETTING}
-EXTRA_ROWS = 3                      # the column right of the grid: Luigi, the item tile, the stadium tile
+EXTRA_ROWS = 4                      # the column right of the grid: Luigi, the item tile, the stadium tile, the Miis
 TILE_ICONS = {gui_grid.ITEM: ('banana', gui_grid.banana_icon), gui_grid.STADIUM: ('flag', gui_grid.flag_icon)}
 VOICE_ALL = 'Set voice (all)...'    # the square level (colour wheel): the voice reaches every member
 SLOT_BUTTONS = (RENAME, STATS, VOICE, CLEAR)     # the row below: Set size..., Replace animation..., Discard pending
+MII_REFUSED = {                     # the slot buttons a Mii slot greys out, and why (Roster/slot_plan refuses them)
+    RENAME: 'Miis have no name plate of their own: the game shows the player\'s Mii name.',
+    STATS: 'Miis have no stats rows of their own: they cannot take another player\'s stats.',
+    VOICE: 'Miis have no voice bank: they cannot take a voice.',
+}
 EQUIP_PAIR_W = 2 * EQUIP_BUTTON_W - 8 + 4   # a tile's Select... + Reset buttons and the gap between them
 SLOT_BUTTON_W = EQUIP_PAIR_W      # the bottom row's buttons match that, so they align under the tiles
 SELECT_W = (SLOT_W - 2 * PAD) // 3  # Select .sluggie... and Select lowpoly (L_) .sluggie... above the Equipment row

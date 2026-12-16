@@ -128,7 +128,7 @@ from gui_grid_layout import (
     ANIM, ANIM_DIR_SETTING, BADGE_FONT, BORDER, BOX_MARGIN, BUSY_TEXT, BUTTON_H, CELL, CELL_GAP,
     CHAR_VOICE_TIP, CLEAR, CONFIRM_W, DIALOG_LINES, DISCARD, EQUIP_BLOCK, EQUIP_BUTTON_W, EQUIP_PAIR_W,
     EXTRA_ROWS, FONT_REL, FRAME, GAP, GRID_ICON, GRID_SCALE, ICON, IMAGE_DIR_SETTING, IMPORT_SLG,
-    ITEM_DIR_SETTING, LINE, LOAD_PACKAGE, MODEL_FILE_DIRS, OFF_GRID_GAP, PACKAGE_DIR_SETTING,
+    ITEM_DIR_SETTING, LINE, LOAD_PACKAGE, MII_REFUSED, MODEL_FILE_DIRS, OFF_GRID_GAP, PACKAGE_DIR_SETTING,
     PACK_DIR_SETTING, PAD, PATCH_W, POPUP_SPINNER_PX, POPUP_SPINNER_RADIUS, PORTRAIT, RENAME, ROW_PITCH,
     SELECT, SELECT_LOW, SELECT_W, SIZE, SLGMODEL_DIR_SETTING, SLOT_BUTTONS, SLOT_BUTTON_W, SLOT_SCALE,
     SLOT_W, SLUGGIE_DIR_SETTING, STADIUM_DIR_SETTING, STATS, SWATCH, SWATCH_SCALE, TEXT_SPACING_Y,
@@ -510,7 +510,8 @@ class CharacterGridTab(OptionsTabsMixin, GridTexturesMixin, GridDialogsMixin, Gr
             return
         cols, rows = state['shape']
         dpg.configure_item('grid_cells', height=max(rows, EXTRA_ROWS) * ROW_PITCH + 16)
-        off_grid = list(state.get('off_grid') or [])
+        mii = state.get('mii_square')
+        off_grid = [i for i in state.get('off_grid') or [] if i != mii]
         for r in range(max(rows, EXTRA_ROWS)):
             with dpg.group(horizontal=True, horizontal_spacing=CELL_GAP, parent='grid_cells'):
                 if r < rows:
@@ -518,7 +519,7 @@ class CharacterGridTab(OptionsTabsMixin, GridTexturesMixin, GridDialogsMixin, Gr
                         self._grid_cell(state['cells'][r * cols + c])
                 else:                             # a grid with fewer rows than the column beside it
                     dpg.add_spacer(width=cols * CELL[0] + (cols - 1) * CELL_GAP)
-                if (r == 0 and off_grid) or r in (1, 2):
+                if (r == 0 and off_grid) or r in (1, 2) or (r == 3 and mii is not None):
                     dpg.add_spacer(width=OFF_GRID_GAP - CELL_GAP)
                 if r == 0:                        # squares on no cell (stock Luigi)
                     for index in off_grid:
@@ -527,6 +528,8 @@ class CharacterGridTab(OptionsTabsMixin, GridTexturesMixin, GridDialogsMixin, Gr
                     self._item_cell(gui_grid.ITEM)
                 elif r == 2:
                     self._item_cell(gui_grid.STADIUM)
+                elif r == 3 and mii is not None:  # the Miis: their colour wheel, male and female
+                    self._grid_cell(mii)
 
     def _item_cell(self, op):
         """The item tile (a banana) or the stadium tile (a flag): a click stages model .sluggie files
@@ -824,57 +827,90 @@ class CharacterGridTab(OptionsTabsMixin, GridTexturesMixin, GridDialogsMixin, Gr
         state = self.nav.state
         index = self.nav.square_index()
         sq = state['squares'][index]
+        if sq['kind'] == gui_grid.MII:
+            return self._mii_box(sq)
         members = sq['members']
         per_row = swatches_per_row(len(members), dpg.get_viewport_client_width())
         rows = -(-len(members) // per_row)
         width = max(2 * PAD + per_row * (SWATCH[0] + GAP) - GAP, 360)
         box = self._box(width, 2 * PAD + rows * (SWATCH[1] + GAP) + 60 + LINE + BUTTON_H + GAP)
-        kind = 'Stock square' if sq['kind'] == 'stock' else 'New square'
-        dpg.add_text(f'{kind}: {gui_grid.name_of(state, sq["head"])}', parent=box)
+        dpg.add_text(f'{gui_grid.square_kind_label(state, index)}: {gui_grid.name_of(state, sq["head"])}', parent=box)
         for start in range(0, len(members), per_row):
             with dpg.group(horizontal=True, horizontal_spacing=GAP, parent=box):
                 for cid in members[start:start + per_row]:
-                    fallback = gui_grid.is_fallback(state, cid, gui_grid.SIDE)
-                    pending, stats = self.pending.has(cid), self.pending.has_stats(cid)
-                    gecko = self._red(cid)
-                    with dpg.group():
-                        dpg.add_spacer(width=SWATCH[0], height=1)
-                        button = self._portrait_button(cid, gui_grid.SIDE, SWATCH_SCALE, SWATCH[0], cid,
-                                                       lambda _s, _a, u: self._open_slot(u), both=pending and stats,
-                                                       gecko=gecko)
-                        self._add_menu(button, [cid])
-                        self._caption(gui_grid.name_of(state, cid), SWATCH[0], fallback)
-                        self._caption(gui_grid.hex_id(cid), SWATCH[0], color=_DIM)
-                    changed = self.reference.changed(state, cid) if self.reference is not None else []
-                    if pending or stats:
-                        if not (pending and stats):      # both: _portrait_button drew the split border
-                            dpg.bind_item_theme(button, self._pending_theme(pending, gecko))
-                    elif cid == self.nav.slot:
-                        dpg.bind_item_theme(button, 'primary_theme')
-                    elif cid == self.copied:
-                        dpg.bind_item_theme(button, 'grid_copied_theme')
-                    elif changed:
-                        dpg.bind_item_theme(button, 'grid_changed_theme')
-                    if fallback or pending or stats or changed or cid == self.copied:
-                        with dpg.tooltip(button):
-                            if cid == self.copied:
-                                dpg.add_text('Copied (right-click another slot, Paste)', color=_COPIED)
-                            if fallback:
-                                dpg.add_text(f'Side portrait: {gui_grid.icon_note(state, cid, gui_grid.SIDE)}')
-                            for line in self.pending.summary(cid):
-                                dpg.add_text(line, color=_PENDING)
-                            for line in self.pending.stat_summary(cid):
-                                dpg.add_text(line, color=_STATS)
-                            if self._gecko(cid):
-                                dpg.add_text(gecko_compat.PENDING_WARNING, color=_GECKO, wrap=420)
-                            if self.pending.memory_line(cid):
-                                dpg.add_text(self.pending.memory_line(cid), color=_GECKO, wrap=420)
-                            if changed:
-                                dpg.add_text(f'Changed since the pack: {", ".join(changed)}', color=_CHANGED)
+                    self._swatch(cid, SWATCH_SCALE, SWATCH[0], gui_grid.name_of(state, cid))
         dpg.add_text(f'Voice: {gui_grid.name_of(state, sq["voice"])}', color=_DIM, parent=box)
         with dpg.group(horizontal=True, parent=box):             # the button on its own row, below the label
             self._voice_button(index, label=VOICE_ALL)
         return box
+
+    def _mii_box(self, sq):
+        """The Mii square's wheel: a row of the twelve male colours above the twelve female ones, smaller swatches
+        (the grid's scale) so twelve fit the window. No voice: Miis have no voice bank."""
+        state = self.nav.state
+        rows = [(label, [c for c in sq['members'] if (c < gui_grid.MII_START + 12) == male])
+                for label, male in (('Male', True), ('Female', False))]
+        rows = [(label, members) for label, members in rows if members]
+        per_row = max(len(members) for _label, members in rows)
+        cell_h = GRID_ICON[1] + 2 * FRAME + 2 * LINE
+        width = max(2 * PAD + per_row * (CELL[0] + GAP) - GAP, 360)
+        box = self._box(width, 2 * PAD + LINE + GAP + len(rows) * (LINE + cell_h + GAP) + LINE)
+        dpg.add_text(f'{gui_grid.MII_LABEL}: twelve colours, male and female', parent=box)
+        for label, members in rows:
+            dpg.add_text(label, color=_DIM, parent=box)
+            with dpg.group(horizontal=True, horizontal_spacing=GAP, parent=box):
+                for cid in members:
+                    colour = gui_grid.name_of(state, cid).replace(f' {label} Mii', '')
+                    self._swatch(cid, GRID_SCALE, CELL[0], colour)
+        dpg.add_text('The game shows the player\'s own Mii (name, face, icon) on the colour\'s model.', color=_DIM,
+                     parent=box)
+        return box
+
+    def _swatch(self, cid, scale, width, caption):
+        """One wheel member: its side portrait (a click opens the slot), its caption and ID, the markers and the
+        right-click menu."""
+        state = self.nav.state
+        fallback = gui_grid.is_fallback(state, cid, gui_grid.SIDE)
+        pending, stats = self.pending.has(cid), self.pending.has_stats(cid)
+        gecko = self._red(cid)
+        with dpg.group():
+            dpg.add_spacer(width=width, height=1)
+            button = self._portrait_button(cid, gui_grid.SIDE, scale, width, cid,
+                                           lambda _s, _a, u: self._open_slot(u), both=pending and stats,
+                                           gecko=gecko)
+            self._add_menu(button, [cid])
+            self._caption(caption, width, fallback)
+            self._caption(gui_grid.hex_id(cid), width, color=_DIM)
+        changed = self.reference.changed(state, cid) if self.reference is not None else []
+        if pending or stats:
+            if not (pending and stats):      # both: _portrait_button drew the split border
+                dpg.bind_item_theme(button, self._pending_theme(pending, gecko))
+        elif cid == self.nav.slot:
+            dpg.bind_item_theme(button, 'primary_theme')
+        elif cid == self.copied:
+            dpg.bind_item_theme(button, 'grid_copied_theme')
+        elif changed:
+            dpg.bind_item_theme(button, 'grid_changed_theme')
+        name = gui_grid.name_of(state, cid)
+        if not (caption != name or fallback or pending or stats or changed or cid == self.copied):
+            return
+        with dpg.tooltip(button):
+            if caption != name:                  # the Mii wheel's captions are the colour only
+                dpg.add_text(name)
+            if cid == self.copied:
+                dpg.add_text('Copied (right-click another slot, Paste)', color=_COPIED)
+            if fallback:
+                dpg.add_text(f'Side portrait: {gui_grid.icon_note(state, cid, gui_grid.SIDE)}')
+            for line in self.pending.summary(cid):
+                dpg.add_text(line, color=_PENDING)
+            for line in self.pending.stat_summary(cid):
+                dpg.add_text(line, color=_STATS)
+            if self._gecko(cid):
+                dpg.add_text(gecko_compat.PENDING_WARNING, color=_GECKO, wrap=420)
+            if self.pending.memory_line(cid):
+                dpg.add_text(self.pending.memory_line(cid), color=_GECKO, wrap=420)
+            if changed:
+                dpg.add_text(f'Changed since the pack: {", ".join(changed)}', color=_CHANGED)
 
     def _voice_button(self, index, width=0, label=VOICE):
         """The square's Set voice (all)... button (square level, colour wheels only)."""
@@ -925,12 +961,13 @@ class CharacterGridTab(OptionsTabsMixin, GridTexturesMixin, GridDialogsMixin, Gr
         box = self._box(SLOT_W, 2 * PAD + LINE + GAP + body + GAP + (EQUIP_BLOCK + GAP if tiles else 0)
                         + 2 * (BUTTON_H + TEXT_SPACING_Y) + LINE)
         title = dpg.add_text(gui_grid.name_of(state, cid), parent=box)
-        with dpg.item_handler_registry() as handlers:        # clicking the name renames, like the button
-            dpg.add_item_clicked_handler(callback=lambda *_: self._on_rename(cid))
-        dpg.bind_item_handler_registry(title, handlers)
-        self._name_handlers.append(handlers)
-        with dpg.tooltip(title):
-            dpg.add_text('Click to rename this slot')
+        if not gui_grid.is_mii(cid):                         # a Mii's name is the player's Mii's
+            with dpg.item_handler_registry() as handlers:    # clicking the name renames, like the button
+                dpg.add_item_clicked_handler(callback=lambda *_: self._on_rename(cid))
+            dpg.bind_item_handler_registry(title, handlers)
+            self._name_handlers.append(handlers)
+            with dpg.tooltip(title):
+                dpg.add_text('Click to rename this slot')
         dpg.add_separator(parent=box)
         usable = self.pending.pack is None
         busy_tip = 'A roster pack load is pending: press "Patch Game" (or Discard it) first.'
@@ -1014,15 +1051,18 @@ class CharacterGridTab(OptionsTabsMixin, GridTexturesMixin, GridDialogsMixin, Gr
                    STATS: lambda: self._on_value('stats', cid), VOICE: lambda: self._on_value(gui_grid.CHAR_VOICE, cid),
                    ANIM: lambda: self._on_anim(cid), SIZE: lambda: self._on_size(cid),
                    DISCARD: lambda: self._on_discard(cid)}
+        mii = gui_grid.is_mii(cid)
         def slot_button(label, theme='primary_theme'):
             # a staged pack load replaces the roster: slot edits wait until it is written or discarded
             usable = (self.pending.has(cid) if label == DISCARD else self.pending.pack is None
-                      and (label != SIZE or gui_grid.size_factor(gui_grid.size_of(state, cid)) is not None))
+                      and (label != SIZE or gui_grid.size_factor(gui_grid.size_of(state, cid)) is not None)
+                      and not (mii and label in MII_REFUSED))
             button = dpg.add_button(label=label, width=SLOT_BUTTON_W, height=BUTTON_H, callback=actions[label],
                                     enabled=not self._locked() and usable)
             dpg.bind_item_theme(button, theme)
             self.slot_buttons.append((button, usable))
-            tip = tips[label] if usable or label == DISCARD else (
+            tip = tips[label] if usable or label == DISCARD else MII_REFUSED[label] if mii and label in MII_REFUSED \
+                else (
                 'The size scale of this character could not be read (Refresh, or check 1_Input/main.dol).'
                 if label == SIZE and self.pending.pack is None
                 else 'A roster pack load is pending: press "Patch Game" (or Discard it) first.')

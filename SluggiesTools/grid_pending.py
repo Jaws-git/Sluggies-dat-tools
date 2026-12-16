@@ -21,7 +21,7 @@ if __package__:
     )
     from .grid_state import (
         CHAR_VOICE, HAS_ALT_TEXT, NEW_START, SPECIES_CLIP, SPECIES_CLIPS, animations_text, char_voice_text,
-        characters, has_alt_icon, known_name, name_of, view_label,
+        characters, has_alt_icon, is_mii, known_name, name_of, view_label,
     )
     from .grid_commands import (
         DIFF_TEXT, PACK_FIELDS, _write_whole, gameplay_item_label,
@@ -35,7 +35,7 @@ else:
     )
     from grid_state import (
         CHAR_VOICE, HAS_ALT_TEXT, NEW_START, SPECIES_CLIP, SPECIES_CLIPS, animations_text, char_voice_text,
-        characters, has_alt_icon, known_name, name_of, view_label,
+        characters, has_alt_icon, is_mii, known_name, name_of, view_label,
     )
     from grid_commands import (
         DIFF_TEXT, PACK_FIELDS, _write_whole, gameplay_item_label,
@@ -93,7 +93,10 @@ def slot_details(state: dict, cid: int) -> list[str]:
     animations = animations_text(c)
     if animations:
         lines.append(animations)
-    if c.get('default_name'):
+    if is_mii(cid):
+        lines.append('Mii: the game shows the player\'s Mii (its own name, face and icon) on this colour\'s model; '
+                     'no name, portrait, stats or voice of its own')
+    elif c.get('default_name') and c.get('name'):
         lines.append(f'Name: the game text is still {c["name"]["en"]!r}; shown with its usual name')
     if has_alt_icon(state, cid):
         lines.append(HAS_ALT_TEXT)
