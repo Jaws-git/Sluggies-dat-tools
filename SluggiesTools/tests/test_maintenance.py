@@ -127,6 +127,71 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(errors, [('Broken', 'RuntimeError: boom')])
 
 
+class BrokenRouteTests(unittest.TestCase):
+    """``broken_routes`` on small DAT files; the record slots of each ``main.dol`` are given directly."""
+
+    def setUp(self):
+        self.root = self.enterContext(tempfile.TemporaryDirectory())
+        self.slots = {}                                   # main.dol path -> {(chunk, index, lang): (offset, len)}
+        import game_memory                       # maintenance imports it as SluggiesTools.game_memory when it can
+        modules = [game_memory]
+        try:
+            from SluggiesTools import game_memory as package_memory
+            modules.append(package_memory)
+        except ImportError:
+            pass
+        for module in modules:
+            self.enterContext(mock.patch.object(module, 'load', side_effect=lambda path: path))
+        self.enterContext(mock.patch.object(maintenance, '_record_slots',
+                                            side_effect=lambda _dh, path: self.slots[path]))
+
+    def _game(self, folder, dat, slots):
+        os.makedirs(os.path.join(self.root, folder), exist_ok=True)
+        dol = os.path.join(self.root, folder, 'main.dol')
+        with open(dol, 'wb') as handle:
+            handle.write(b'dol')
+        with open(os.path.join(self.root, folder, 'dt_na.dat'), 'wb') as handle:
+            handle.write(dat)
+        self.slots[dol] = slots
+
+    def test_patched_block_lost_from_the_dat_is_reported(self):
+        stock = bytes(range(1, 65)) * 2                                 # 128 bytes of file data at 0
+        self._game('1_Input', stock + bytes(32), {(35, 0, 'en'): (0, 128), (35, 5, 'en'): (128, 32)})
+        # The output routes file 0 into "hammerspace" at 256, which holds zeros; file 5 is the stock empty file.
+        self._game('3_Output_Dat', stock + bytes(32) + bytes(96) + bytes(128),
+                   {(35, 0, 'en'): (256, 128), (35, 0, 'fr'): (256, 128), (35, 5, 'en'): (128, 32)})
+        problems = maintenance.broken_routes(self.root)
+        self.assertEqual(len(problems), 1)
+        self.assertEqual(problems[0].check, 'Broken routes')
+        self.assertIn('file 0', problems[0].summary)
+        self.assertIn('0x100', problems[0].summary)
+        self.assertIn('zeros', problems[0].summary)
+
+    def test_route_past_the_end_is_reported(self):
+        self._game('1_Input', bytes(range(1, 129)), {(18, 0, 'en'): (0, 128)})
+        self._game('3_Output_Dat', bytes(range(1, 129)), {(18, 0, 'en'): (64, 128)})
+        problems = maintenance.broken_routes(self.root)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('past the end', problems[0].summary)
+
+    def test_healthy_output_has_no_problems(self):
+        data = bytes(range(1, 129))
+        self._game('1_Input', data, {(18, 0, 'en'): (0, 128)})
+        self._game('3_Output_Dat', data + data, {(18, 0, 'en'): (128, 128)})
+        self.assertEqual(maintenance.broken_routes(self.root), [])
+
+    def test_record_the_input_lacks_is_judged_by_size(self):
+        # Own model directories have no input record: a zero block up to the input's largest empty file is fine.
+        self._game('1_Input', bytes(range(1, 33)) + bytes(32), {(93, 5, 'en'): (32, 32)})
+        self._game('3_Output_Dat', bytes(512), {(200, 5, 'en'): (0, 32), (200, 0, 'en'): (64, 256)})
+        problems = maintenance.broken_routes(self.root)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('file 0', problems[0].summary)
+
+    def test_without_an_output_game_nothing_is_checked(self):
+        self.assertEqual(maintenance.broken_routes(self.root), [])
+
+
 class FindUniqueTests(unittest.TestCase):
     def test_none_one_and_several(self):
         with tempfile.TemporaryDirectory() as root:

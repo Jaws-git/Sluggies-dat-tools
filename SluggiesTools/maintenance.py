@@ -1,6 +1,7 @@
-"""Maintenance checks: problems in the working folders that make the tools act on the wrong file, models of
-the output game that are too big for the memory the game gives them (``game_memory``), and voice banks of the
-output sound archive grown past what is known to work (``Roster/char_voices``).
+"""Maintenance checks: problems in the working folders that make the tools act on the wrong file, records of the
+output ``main.dol`` that point at bytes ``dt_na.dat`` does not hold (``broken_routes``), models of the output game
+that are too big for the memory the game gives them (``game_memory``), and voice banks of the output sound archive
+grown past what is known to work (``Roster/char_voices``).
 
 No Dear PyGui here; the GUI's Maintenance tab (``gui_maintenance``) runs :func:`scan` on a worker thread and
 lists what it returns. Each check is a function ``(root_dir) -> list[Problem]`` in :data:`CHECKS`.
@@ -211,6 +212,120 @@ def sound_memory(root_dir):
     return problems
 
 
+INPUT_FOLDER = '1_Input'
+_HEAD_PROBE = 64                     # a real block has non-zero bytes in its first 64 (the header's offsets)
+_READ_CHUNK = 1 << 20
+
+
+def _all_zero(handle, offset, length):
+    """Whether ``length`` bytes at ``offset`` are all zero; reads past the first non-zero byte only when needed."""
+    handle.seek(offset)
+    end, pos = offset + length, offset
+    size = _HEAD_PROBE
+    while pos < end:
+        data = handle.read(min(size, end - pos))
+        if not data:
+            return True                  # past the end of the file: nothing there either
+        if any(data):
+            return False
+        pos += len(data)
+        size = _READ_CHUNK
+    return True
+
+
+def _record_slots(dh, image):
+    """``{(directory, file index, language): (offset, length)}`` for every non-empty record slot of ``image``."""
+    slots = {}
+    for chunk, index, _address, words in dh.iter_records(image):
+        for lang in dh.LANGS:
+            offset, length, _alloc = dh.slot(list(words), lang)
+            if length:
+                slots[(chunk, index, lang)] = (offset, length)
+    return slots
+
+
+def broken_routes(root_dir):
+    """One problem per output file (directory and file index) whose ``main.dol`` record points at bytes of
+    ``dt_na.dat`` that are not there: past the end of the file, or a block of zeros where the input game has data
+    for that record.
+
+    This happens when ``main.dol`` and ``dt_na.dat`` come from different moments (one of them restored from a
+    backup, or copied on its own): the record still names a patched block the DAT never received or lost. The game
+    then loads zeros and crashes as soon as it needs the file (a character at character select). The stock game
+    has small all-zero files of its own (32 bytes); a zero block only counts when the input game's block for the
+    same record holds data, or, for a record the input game lacks (own model directories), when it is longer than
+    every all-zero file of the input game."""
+    try:
+        from SluggiesTools import game_memory
+        from SluggiesTools.Roster import dat_hammerspace as dh
+    except ImportError:
+        import game_memory
+        from Roster import dat_hammerspace as dh
+    dol_path = os.path.join(root_dir, OUTPUT_FOLDER, 'main.dol')
+    dat_path = os.path.join(root_dir, OUTPUT_FOLDER, 'dt_na.dat')
+    if not (os.path.isfile(dol_path) and os.path.isfile(dat_path)):
+        return []
+    out_slots = _record_slots(dh, game_memory.load(dol_path))
+    dat_size = os.path.getsize(dat_path)
+
+    in_dol = os.path.join(root_dir, INPUT_FOLDER, 'main.dol')
+    in_dat = os.path.join(root_dir, INPUT_FOLDER, 'dt_na.dat')
+    in_slots, in_handle = {}, None
+    if os.path.isfile(in_dol) and os.path.isfile(in_dat):
+        in_slots = _record_slots(dh, game_memory.load(in_dol))
+        in_handle = open(in_dat, 'rb')
+    try:
+        stock_zero_max, in_zero = 32, {}
+        if in_handle is not None:
+            for key, (offset, length) in in_slots.items():
+                if (offset, length) not in in_zero:
+                    in_zero[(offset, length)] = _all_zero(in_handle, offset, length)
+            stock_zero_max = max((n for (_o, n), zero in in_zero.items() if zero), default=stock_zero_max)
+
+        found = defaultdict(lambda: [None, None, []])      # (chunk, index) -> [offset, length, languages]
+        verdicts = {}
+        with open(dat_path, 'rb') as handle:
+            for (chunk, index, lang), (offset, length) in sorted(out_slots.items()):
+                where = (offset, length)
+                if where not in verdicts:
+                    if offset + length > dat_size:
+                        verdicts[where] = 'past'
+                    elif not _all_zero(handle, offset, length):
+                        verdicts[where] = None
+                    else:
+                        verdicts[where] = 'zero'
+                verdict = verdicts[where]
+                if verdict == 'zero':
+                    stock = in_slots.get((chunk, index, lang))
+                    if stock is not None:
+                        if in_zero.get(stock, True):
+                            continue                 # the input game's file is empty too
+                    elif length <= stock_zero_max:
+                        continue
+                if verdict:
+                    entry = found[(chunk, index)]
+                    entry[0], entry[1] = offset, length
+                    entry[2].append((lang, verdict))
+    finally:
+        if in_handle is not None:
+            in_handle.close()
+
+    names = game_memory.folder_names(root_dir)
+    problems = []
+    for (chunk, index), (offset, length, langs) in sorted(found.items()):
+        past = any(verdict == 'past' for _lang, verdict in langs)
+        where = (f'past the end of dt_na.dat ({dat_size:,} bytes)' if past
+                 else 'a block of zeros (no file data there)')
+        problems.append(Problem(
+            'Broken routes',
+            f'{game_memory.describe(chunk, names)} file {index}: main.dol points at {length:,} bytes at '
+            f'0x{offset:X}, {where}. The game crashes when it loads this file.',
+            _model_paths(root_dir, names, chunk, dat_path),
+            'main.dol and dt_na.dat in 3_Output_Dat do not belong together (one was restored or copied on its '
+            'own). Patch this file into its slot again, or unpatch it, then copy the game files to Dolphin.'))
+    return problems
+
+
 def gecko_status(root_dir):
     """Whether the output ``main.dol`` still works with Gecko codes made for the stock game
     (``gecko_compat.Status``), None when there is none yet. Shown by the scan, not a problem: many players use
@@ -224,6 +339,7 @@ def gecko_status(root_dir):
 
 CHECKS = (
     ('Duplicate models', duplicate_models),
+    ('Broken routes', broken_routes),
     ('Player memory', player_memory),
     ('Stadium memory', stadium_memory),
     ('Sound memory', sound_memory),
