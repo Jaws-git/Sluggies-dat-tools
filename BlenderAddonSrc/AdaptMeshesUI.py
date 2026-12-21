@@ -5,6 +5,8 @@ armature's meshes, and the operator. Registered by ``SluggiesToolsPanel.register
 Never imports ``SluggiesToolsPanel``.
 """
 
+import re
+
 import bpy
 from bpy.props import (
     BoolProperty, EnumProperty,
@@ -189,14 +191,30 @@ class SluggiesAdaptMeshRow(bpy.types.PropertyGroup):
     )
 
 
+def _outliner_name_key(name):
+    """The Outliner's alphabetical order: case-insensitive, numbers by value."""
+    return [(0, int(part), '') if part.isdigit() else (1, 0, part)
+            for part in re.split(r'(\d+)', name.casefold())]
+
+
+def _outliner_order_key(obj):
+    """Sort key placing *obj* as the Outliner lists it: parents before their
+    children, siblings alphabetically."""
+    chain = []
+    while obj is not None:
+        chain.append((_outliner_name_key(obj.name), obj.name))
+        obj = obj.parent
+    return chain[::-1]
+
+
 def _adapt_mesh_inventory(context, arm_obj):
     """(Sluggies meshes, meshes that can be added) of *arm_obj*: meshes
-    below it or deformed by it."""
-    objects = [
-        o for o in context.view_layer.objects
-        if o.type == 'MESH' and (_owning_armature(o.parent) is arm_obj
-                                 or any(m.type == 'ARMATURE' and m.object is arm_obj for m in o.modifiers))
-    ]
+    below it or deformed by it, each in Outliner order."""
+    objects = sorted(
+        (o for o in context.view_layer.objects
+         if o.type == 'MESH' and (_owning_armature(o.parent) is arm_obj
+                                  or any(m.type == 'ARMATURE' and m.object is arm_obj for m in o.modifiers))),
+        key=_outliner_order_key)
     addable, sluggies = AdaptCleanup.cleanup_targets(objects)
     return sluggies, addable
 
@@ -418,27 +436,33 @@ class SLUGGIES_OT_adapt_meshes(bpy.types.Operator):
         pool = list(ordered)
         statics = getattr(self, '_statics', [])
         replaced = None     # the rigid mesh the first row replaces on a model without a body
-        # Rigid meshes pick their bones first.
+        plans = {}          # object name -> (action, bone or None, static or None)
+        # Rigid meshes pick their bones first; the rows keep the Outliner order.
         for obj in sorted(addable, key=lambda o: len(o.vertex_groups) > 1):
-            row = rows.add()
-            row.name = obj.name
             skinned = len(obj.vertex_groups) > 1 and wm.sluggies_adapt_mesh_has_body
             choice = _dominant_bone_choice(arm_obj, obj, pool) if pool else None
             if choice is not None:
-                row.bone = f'bone_{choice.bone_id}'
                 pool.remove(choice)
             static = replaced if replaced is not None else self._nearest_static(obj, statics)
-            if static is not None:
-                row.static = f'sm{static}'
             if skinned:
-                row.action = 'JOIN'
+                action = 'JOIN'
             elif static is not None and not wm.sluggies_adapt_mesh_has_body:
-                row.action = 'REPLACE_STATIC' if replaced is None else 'JOIN_STATIC'
+                action = 'REPLACE_STATIC' if replaced is None else 'JOIN_STATIC'
                 replaced = static
             elif static is not None and choice is None:
-                row.action = 'JOIN_STATIC'
+                action = 'JOIN_STATIC'
             else:
-                row.action = 'RIGID'
+                action = 'RIGID'
+            plans[obj.name] = (action, choice, static)
+        for obj in addable:
+            action, choice, static = plans[obj.name]
+            row = rows.add()
+            row.name = obj.name
+            if choice is not None:
+                row.bone = f'bone_{choice.bone_id}'
+            if static is not None:
+                row.static = f'sm{static}'
+            row.action = action
 
     @staticmethod
     def _nearest_static(obj, statics):

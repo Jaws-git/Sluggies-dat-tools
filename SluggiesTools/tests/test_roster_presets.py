@@ -14,12 +14,11 @@ from SluggiesTools.tests.test_roster_ids import fresh_image
 from SluggiesTools.tests.test_roster_names import plate_bank
 from SluggiesTools.Icons import layout2d
 from SluggiesTools.Roster import dol_hammerspace as dhs
+from SluggiesTools._build.build import SHIPPED_ROSTER_PRESETS
 
 PRESETS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), '1_Input',
                        '_RosterConfigurations')
-SHIPPED = ('01_Stock_Roster.json', '02_Stock_and_Unused.json', '03_Unuseds_and_8_color_slots.json',
-           '04_Unuseds_and_10_color_slots.json', '05_Extra_Columns_12x4_grid.json',
-           '06_Extra_Columns_Max_12x5_grid.json')
+SHIPPED = SHIPPED_ROSTER_PRESETS               # the build's allowlist: every preset that ships is checked
 SQUARE_CONFIG = {'ids': [{'id': '0x66', 'template': '0x02', 'wheel': None},
                          {'id': '0x67', 'template': '0x06', 'wheel': '0x06'}],
                  'grid': {'squares': [['0x66']]}}

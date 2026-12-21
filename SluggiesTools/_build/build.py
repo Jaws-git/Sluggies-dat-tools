@@ -32,7 +32,18 @@ RELEASE_FILES = (
     ("3_Output_Dat/CopyFilesToGameDir.bat", "3_Output_Dat/CopyFilesToGameDir.bat"),
 )
 
-BLENDER_ADDON_PATTERN = re.compile(r"SluggiesIO_BlenderAddon_v(\d+)\.(\d+)\.(\d+)\.zip")
+# The roster presets that ship, by file name. Any other file in 1_Input/_RosterConfigurations stays local.
+ROSTER_PRESET_DIR = Path("1_Input") / "_RosterConfigurations"
+SHIPPED_ROSTER_PRESETS = (
+    "01_Stock_Roster.json",
+    "02_Stock_and_Unused.json",
+    "03_Unuseds_and_8_color_slots.json",
+    "04_Unuseds_and_10_color_slots.json",
+    "05_Extra_Columns_12x4_grid.json",
+    "06_Extra_Columns_Max_12x5_grid.json",
+)
+
+BLENDER_ADDON_PATTERN =re.compile(r"SluggiesIO_BlenderAddon_v(\d+)\.(\d+)\.(\d+)\.zip")
 
 
 def find_blender_addon_zip() -> Path:
@@ -117,6 +128,8 @@ def ignored_release_path(directory: str, names: list[str]) -> set[str]:
         ignored.update(name for name in names if name == "tests")
     if Path(directory).name == "1_Input":            # the user's game files never ship
         ignored.update(name for name in names if name == "sound_NA" or name.lower().endswith((".dat", ".dol", ".bin")))
+    if Path(directory).resolve() == (ROOT / ROSTER_PRESET_DIR).resolve():   # only the listed presets ship
+        ignored.update(name for name in names if name not in SHIPPED_ROSTER_PRESETS)
     return ignored
 
 
@@ -225,7 +238,7 @@ def verify() -> Path:
         PACKAGE / "3_Output_Dat" / "CopyFilesToGameDir.bat",
         PACKAGE / "SluggiesTools" / "export.py",
         PACKAGE / "1_Input" / "_Icons",
-        PACKAGE / "1_Input" / "_RosterConfigurations",
+        *(PACKAGE / ROSTER_PRESET_DIR / name for name in SHIPPED_ROSTER_PRESETS),
         PACKAGE / "SluggiesTools" / "Roster" / "fonts" / "OpenSans.ttf",
         PACKAGE / "SluggiesTools" / "Roster" / "fonts" / "OpenSans-OFL.txt",
         PACKAGE / addon_zip.name,
