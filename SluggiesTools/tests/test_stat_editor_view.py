@@ -175,7 +175,7 @@ class ViewTests(unittest.TestCase):
                          (view.PENDING, view.CHANGED, None, view.PENDING))
         view.set_value(snap, none, 0x03, SPEED, 1)
         self.assertEqual(view.mark(snap, none, [0x02, 0x03], SPEED), view.DRAFT)   # the strongest of a group
-        self.assertEqual(view.tooltip(snap, view.Drafts(), SINGLE), 'unedited: 0  /  pending: -5')
+        self.assertEqual(view.tooltip(snap, view.Drafts(), SINGLE), 'Default: 0  /  pending: -5')
 
     def test_read_only_without_an_output_game_and_nothing_without_any(self):
         os.remove(self.out_dol)

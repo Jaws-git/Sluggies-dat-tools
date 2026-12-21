@@ -441,7 +441,7 @@ class ViewTests(unittest.TestCase):
         old = view.write_item(self.staging, {(0x00, 0x04): GOOD})
         snap = self.snap([view.item_of(path)])
         self.assertEqual(view.tooltip(snap, {(0x02, 0x03): NEUTRAL}, 0x03, 0x02),
-                         'unedited: neutral  /  game: bad  /  pending: good  /  changed, being staged: neutral')
+                         'Default: neutral  /  game: bad  /  pending: good  /  changed, being staged: neutral')
         view.prune_staging(self.staging, [path])
         self.assertEqual((os.path.exists(path), os.path.exists(old)), (True, False))
         self.assertTrue(view.is_item(view.item_of(path)))

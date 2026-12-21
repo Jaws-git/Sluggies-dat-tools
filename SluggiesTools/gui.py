@@ -1089,15 +1089,22 @@ class SluggiesGui:
                              'slots keep patched models and stat edits.\nReplaced sound effects and set volumes '
                              '(Sound FX, Set volume) are reset to the game\'s own.')
             dpg.add_checkbox(label='Dry run (validate without writing)', tag='roster_dry')
+            # the grid's checkbox value: build() links it (source='grid_deploy') once the grid tab exists
+            dpg.add_checkbox(label=gui_grid.DEPLOY_LABEL, tag='roster_deploy',
+                             callback=lambda _sender, value: self.grid_tab._on_deploy_toggle(value))
+            with dpg.tooltip('roster_deploy'):
+                dpg.add_text('After a successful Inject roster, Reset to vanilla or Repair, copy the game files from '
+                             '3_Output_Dat into the game directory (the same setting as on the Character grid tab). '
+                             'A dry run copies nothing.', wrap=420)
             self._action('Inject roster', self._on_roster, primary=True)
             self._action('Reset to vanilla',
-                         lambda: self._config_guard(lambda: self.run_command('--roster', '--remove'),
+                         lambda: self._config_guard(lambda: self._run_and_deploy('--roster', '--remove'),
                                                        'Reset to vanilla and lose the configuration?',
                                                        'Resetting to vanilla', stats_lost=True,
                                                        stats_reason=gui_grid.STATS_RESET),
                          'Grid, new IDs, names, portraits, voices, stats sources and stat edits back to 1_Input; '
                          'models patched into stock slots stay.')
-            self._action('Repair unused characters', lambda: self.run_command('--resplit-unused'),
+            self._action('Repair unused characters', lambda: self._run_and_deploy('--resplit-unused'),
                          'Repair: give unused-character routes (dirs 89-94) their own block copies again.')
             with dpg.group(horizontal=True):
                 dpg.add_loading_indicator(tag='roster_spinner', style=1, radius=1.6, show=False,
@@ -1135,11 +1142,19 @@ class SluggiesGui:
         if dpg.get_value('roster_dry'):
             self.run_command(*gui_grid.switch_command(path, dry_run=True, fresh=fresh))
         elif fresh:
-            self._config_guard(lambda: self.run_command(*gui_grid.switch_command(path, fresh=True)),
+            self._config_guard(lambda: self._run_and_deploy(*gui_grid.switch_command(path, fresh=True)),
                                'Inject the roster and lose the configuration?', 'Injecting a roster (start fresh)',
                                sounds_lost=True)
         else:
             self.grid_tab.switch_roster(path)
+
+    def _run_and_deploy(self, *args):
+        """Roster Size tab: run a writing command; with "Deploy patched files to game directory" ticked, copy the
+        game files once it succeeds (the Character grid's copy, which ends in a toast)."""
+        def done(code, _output):
+            if code == 0 and self.grid_tab._deploying():
+                self.grid_tab._deploy(patched=True)
+        self.run_chain([args], done)
 
     def _config_guard(self, then, title, action, stats_lost=False, stats_reason=gui_grid.STATS_REPLACED,
                       sounds_lost=False):
@@ -1260,6 +1275,7 @@ class SluggiesGui:
                 self._build_export_tab()
                 self._build_roster_tab()
                 self.grid_tab.build()
+                dpg.configure_item('roster_deploy', source='grid_deploy')   # one setting with the grid's checkbox
                 self.chemistry_tab.build()
                 self.stat_tab.build()
                 self.gameplay_tab.build()

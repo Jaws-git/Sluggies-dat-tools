@@ -691,9 +691,11 @@ python start.py --load-roster my_roster.sluggiesroster
   known or suspected to break on a console is in the output game, amber
   ("unconfirmed") once it holds something untested there (the tools' code
   area in `main.dol`, models rebuilt into the grown `dt_na.dat`, a player
-  memory level past +48 KB, a changed sound archive), and red when a
-  character needs more player memory than a console has (it then plays
-  only in Dolphin with the 128 MB memory override). Each cause is listed
+  memory level past +48 KB, a changed sound archive), and red ("no
+  (incompatible with a console)") when a 128 MB player memory level is on
+  (made for Dolphin's memory override; since 2026-12-21) or a character
+  needs more player memory than a console has (it then plays only in
+  Dolphin with the 128 MB memory override). Each cause is listed
   under the light. The first change that turns the light amber or red asks
   in the same red popup as the Gecko warning; **Confirm** turns that
   warning off too, and its checkbox on the Maintenance tab turns it back
@@ -766,7 +768,7 @@ python start.py --load-roster my_roster.sluggiesroster
   memory or make the models smaller.
 - **Player memory with 128 MB MEM2** (Options tab: tick "I have manually
   increased the MEM2 limit in Dolphin to 128 MB"; or `player_heap_big_512`,
-  `_1024`, `_2048`, `_4096`): levels of +512 KB to +4 MB per player, for
+  `_1024`, `_2048`, `_3072`, `_4096`): levels of +512 KB to +4 MB per player, for
   Dolphin with **Config > Advanced > Emulated Memory Size Override** and MEM2
   at 128 MB. The game ignores extra memory on its own, so these levels also
   grow its main MEM2 heaps by 64 MB. When the game starts it checks the

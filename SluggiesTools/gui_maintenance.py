@@ -181,7 +181,7 @@ class MaintenanceTab:
         else:
             text = {wii_compat.GREEN: 'yes (nothing known or suspected to break it)',
                     wii_compat.AMBER: 'unconfirmed (untested on a console)',
-                    wii_compat.RED: 'no'}[wii.level]
+                    wii_compat.RED: 'no (incompatible with a console)'}[wii.level]
             self._compat_line(wii_compat.WII, _LED[wii.level], f'Wii compatible: {text}', _REASON[wii.level],
                               [(reason.text, _REASON[reason.level]) for reason in wii.reasons])
         if gecko is None:

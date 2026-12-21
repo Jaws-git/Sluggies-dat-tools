@@ -13,8 +13,9 @@ that skips the build checks of edits staged earlier still knows theirs.
 
 A dry run records what it found for the GUI's dialogs (:func:`check_path`, like ``gecko_compat``); a writing run
 asks first (:func:`confirm`: a ``danger`` popup in the GUI, never skipped), unless the user accepted it already
-(``--accept-memory-over``: :data:`ACCEPT_ENV`). With a 128 MB level on, a character that fits the level but not
-the stock-memory heap plays in Dolphin only: a writing run asks about that too (``wii_compat.guard_over``).
+(``--accept-memory-over``: :data:`ACCEPT_ENV`). A character that fits a 128 MB level but not the stock-memory heap
+plays in Dolphin only; ``wii_compat.guard_over`` asks about that only while the game is not red, and a 128 MB level
+makes it red by itself (incompatible with a console), so with one on it stays quiet.
 """
 
 import json

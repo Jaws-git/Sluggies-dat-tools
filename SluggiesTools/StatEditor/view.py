@@ -348,11 +348,11 @@ def mark_global(snap: Snapshot, drafts: Drafts, g: fields.GlobalField) -> str | 
 
 
 def tooltip(snap: Snapshot, drafts: Drafts, g: fields.GlobalField) -> str:
-    """``unedited: 95 / game: 50 / pending: 60 / changed, not staged: 70`` (only the layers that differ)."""
+    """``Default: 95 / game: 50 / pending: 60 / changed, not staged: 70`` (only the layers that differ)."""
     def text(value):
         return str(fields.short(value))
     now, later, base = snap.current.globals.get(g), snap.pending.globals.get(g), snap.vanilla.globals.get(g)
-    parts = [f'unedited: {text(base)}' if base is not None else 'unedited: ?']
+    parts = [f'Default: {text(base)}' if base is not None else 'Default: ?']
     if now is not None and not same(g, now, base):
         parts.append(f'game: {text(now)}')
     if later is not None and not same(g, later, now):

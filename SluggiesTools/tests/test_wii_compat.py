@@ -57,7 +57,9 @@ class DolReasonTests(unittest.TestCase):
         past = wii_compat.dol_reasons(dolfile.DolImage(with_options(go.player_heap_key(128))))
         self.assertIn('past the stock-memory budget', past[-1].text)
         big = wii_compat.dol_reasons(dolfile.DolImage(with_options(go.big_heap_key(1024))))
-        self.assertIn(f'+{go.PLAYER_HEAP_SAFE_KB} KB instead', big[-1].text)
+        self.assertEqual(big[-1].level, wii_compat.RED)                                 # Dolphin only
+        self.assertIn('+1024 KB', big[-1].text)
+        self.assertIn('incompatible with a real Wii', big[-1].text)
 
 
 class StatusTests(Game):
@@ -193,7 +195,7 @@ class GuardTests(Game):
                                                 patch_writes=lambda args: True))
 
     def test_over_a_consoles_memory(self):
-        self.write(with_options(go.big_heap_key(1024)))
+        self.write(with_options('cpu_vs_cpu'))                                           # amber
         ask = self.ask('n')
         self.assertTrue(wii_compat.guard_over([], 'x', self.root))
         self.assertFalse(wii_compat.guard_over(['Mario'], 'x', self.root))
@@ -201,6 +203,8 @@ class GuardTests(Game):
         red = wii_compat.Reason(wii_compat.RED, 'too big')
         with mock.patch.object(wii_compat, 'model_reasons', return_value=[red]):
             self.assertTrue(wii_compat.guard_over(['Luigi'], 'x', self.root))            # red already
+        self.write(with_options(go.big_heap_key(1024)))                                  # red: a 128 MB level
+        self.assertTrue(wii_compat.guard_over(['Peach'], 'x', self.root))
         ask.assert_called_once()
 
 
@@ -251,7 +255,7 @@ class GeckoPopupTests(Game):
 
 
 class MemoryGuardTests(Game):
-    """``memory_guard.guard``: with a 128 MB level, a character over the stock-memory heap asks about the Wii."""
+    """``memory_guard.guard`` with a 128 MB level: a character over the stock-memory heap but within the level."""
 
     def setUp(self):
         super().setUp()
@@ -260,10 +264,11 @@ class MemoryGuardTests(Game):
         stock = go.PLAYER_HEAP_STOCK
         self.section = {'0x01': {'name': 'Mario', 'after': {'0': stock + 200 * 1024, '1': 1000, '2': 1000}}}
 
-    def test_asks_and_cancels(self):
+    def test_a_128_mb_level_does_not_ask_about_the_wii(self):
+        # The level itself makes the game incompatible with a console (red), so there is nothing more to warn of.
         ask = self.ask('n')
-        self.assertFalse(memory_guard.guard(self.section, 'the slot edits', self.root))
-        self.assertIn('Mario', ask.call_args.args[0])
+        self.assertTrue(memory_guard.guard(self.section, 'the slot edits', self.root))
+        ask.assert_not_called()
 
     def test_dry_run_and_small_characters_do_not_ask(self):
         ask = self.ask('n')

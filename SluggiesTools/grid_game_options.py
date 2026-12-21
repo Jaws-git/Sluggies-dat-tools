@@ -455,6 +455,7 @@ PLAYER_HEAP_LEVELS = (
     ('player_heap_big_512', '+512 KB', 512, True),
     ('player_heap_big_1024', '+1 MB', 1024, True),
     ('player_heap_big_2048', '+2 MB', 2048, True),
+    ('player_heap_big_3072', '+3 MB', 3072, True),
     ('player_heap_big_4096', '+4 MB', 4096, True),
     ('player_heap_big_5120', '+5 MB (experimental)', 5120, True),
 )

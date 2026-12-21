@@ -66,11 +66,11 @@ PLAYER_HEAP_HEAD = 0x50          # the heap's own header inside its size
 PLAYER_BLOCK_OVERHEAD = 404      # small blocks, block headers and alignment
 PLAYER_HEAP_LEVELS_KB = (32, 48, 64, 128, 200)
 PLAYER_HEAP_SAFE_KB = 48         # the stock-memory ceiling (fallback of the big levels)
-BIG_HEAP_LEVELS_KB = (512, 1024, 2048, 4096, 5120)   # need Dolphin's 128 MB MEM2 override
+BIG_HEAP_LEVELS_KB = (512, 1024, 2048, 3072, 4096, 5120)   # need Dolphin's 128 MB MEM2 override
 EXPERIMENTAL_HEAP_LEVELS_KB = frozenset((200, 5120))
 # (extra KB, big level) the SluggiesTools GUI offers (gui_grid.PLAYER_HEAP_LEVELS).
 PLAYER_HEAP_GUI_LEVELS = ((32, False), (64, False), (128, False), (200, False),
-                          (512, True), (1024, True), (2048, True), (4096, True), (5120, True))
+                          (512, True), (1024, True), (2048, True), (3072, True), (4096, True), (5120, True))
 # Above this a model counts as too big, whatever the game options offer.
 PLAYER_HEAP_MAX_KB = 4096
 # The largest stock bat or glove (files 2-5; 1_Input main.dol, 2026-10-27):

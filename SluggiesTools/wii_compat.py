@@ -8,8 +8,9 @@ finds into three levels (the Maintenance tab's "Wii compatible" LED):
   roster, hook game options, bench, custom CPU level; a loader that sets the arena start itself would bypass the
   patched constants), models in DAT hammerspace (rebuilt meshes; Dolphin has no data cache, so a wrong skin flush
   list cannot show there), a player memory level past the stock-memory budget, a changed sound archive.
-* ``RED``: known break. A character needs more player memory than a console has (a 128 MB level falls back to
-  +48 KB there: ``GameOptions/game_options.py``), so the game crashes when it takes the field.
+* ``RED``: known break. A 128 MB player memory level is on (``player_heap_big_*``: made for Dolphin's MEM2
+  override, incompatible with a console), or a character needs more player memory than a console has, so the
+  game crashes when it takes the field.
 
 None of the amber causes is confirmed either way (no console test yet, 2026-12-08); each is one reason line, so a
 test result can strike it off.
@@ -116,7 +117,9 @@ def dol_reasons(image) -> list[Reason]:
     heap = game_memory.player_heap(image)
     extra_kb = (heap.size - game_memory.game_options.PLAYER_HEAP_STOCK) // 1024
     if heap.big_size is not None:
-        out.append(Reason(AMBER, f'A 128 MB player memory level is on: a console gets +{extra_kb} KB instead.'))
+        big_kb = (heap.big_size - game_memory.game_options.PLAYER_HEAP_STOCK) // 1024
+        out.append(Reason(RED, f'A 128 MB player memory level is on (+{big_kb} KB, made for Dolphin\'s MEM2 '
+                               'override): incompatible with a real Wii.'))
     elif extra_kb > game_memory.game_options.PLAYER_HEAP_SAFE_KB:
         out.append(Reason(AMBER, f'Player memory +{extra_kb} KB is past the stock-memory budget: busy scenes may '
                                  'run out of memory.'))

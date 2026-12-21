@@ -254,7 +254,7 @@ def partners(snap: Snapshot, drafts: dict, cid: int) -> dict:
 
 
 def tooltip(snap: Snapshot, drafts: dict, a: int, b: int) -> str:
-    """``unedited: bad / game: good / pending: neutral / changed, being staged: good`` (only the layers that
+    """``Default: bad / game: good / pending: neutral / changed, being staged: good`` (only the layers that
     differ)."""
     pair = key(a, b)
 
@@ -265,7 +265,7 @@ def tooltip(snap: Snapshot, drafts: dict, a: int, b: int) -> str:
         return (f'{snap.label(first)} towards {snap.label(second)} {read.value_name(both[0])}, '
                 f'{snap.label(second)} towards {snap.label(first)} {read.value_name(both[1])} (one-way)')
     now = snap.current.get(pair, NEUTRAL_PAIR)
-    parts = [f'unedited: {text(snap.vanilla.get(pair, now))}']
+    parts = [f'Default: {text(snap.vanilla.get(pair, now))}']
     if now != snap.vanilla.get(pair, now):
         parts.append(f'game: {text(now)}')
     if base(snap, pair) != now:

@@ -301,7 +301,7 @@ HEAP_SITE, HEAP_STOCK_WORD = 0x8036518C, 0x38AE4800    # addi r5,r14,0x4800
 PLAYER_HEAP_STOCK = 0xD4800
 PLAYER_HEAP_LEVELS_KB = (32, 48, 64, 128, 200)
 PLAYER_HEAP_SAFE_KB = 48                                # the stock-memory ceiling (fallback of the big levels)
-BIG_HEAP_LEVELS_KB = (512, 1024, 2048, 4096, 5120)
+BIG_HEAP_LEVELS_KB = (512, 1024, 2048, 3072, 4096, 5120)
 # Experimental levels (2026-10-11): +200 KB and +5 MB worked at Wario City; other stadiums and heavy
 # scenes are untested. +5 MB works although 13 x 5 MB = 65 MB is more than the 64 MB BIG_EXTRA adds to
 # heap 3, so the stock heap 3 has slack. +6 MB crashed instantly with the MEM2 override on (13 x 6 MB =

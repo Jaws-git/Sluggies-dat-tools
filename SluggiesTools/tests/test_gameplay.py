@@ -530,7 +530,7 @@ class ViewTests(unittest.TestCase):
         marks = view.marks(snap, drafts)
         self.assertEqual((marks[COST], marks[BANANA], marks[SHELL]), (view.CHANGED, view.PENDING, view.PROBLEM))
         self.assertNotIn(STAMINA, marks)
-        self.assertEqual(view.tooltip(snap, drafts, BANANA), '1_Input: 20  /  pending: 25')
+        self.assertEqual(view.tooltip(snap, drafts, BANANA), 'Default: 20  /  pending: 25')
         self.assertEqual(view.changed_count(snap), 2)
         self.assertEqual(view.section_values(snap, 'star_cost'), {COST: 50})
         self.assertEqual(view.section_values(snap, 'item_odds'), {BANANA: 20})

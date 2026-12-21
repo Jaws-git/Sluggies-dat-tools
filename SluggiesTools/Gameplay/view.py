@@ -170,9 +170,9 @@ def section_values(snap: Snapshot, section: str) -> dict:
 
 
 def tooltip(snap: Snapshot, drafts: dict, f: tables.GlobalField, text=None) -> str:
-    """``1_Input: 95 / game: 50 / pending: 60 / typed: 70`` (only the layers that differ)."""
+    """``Default: 95 / game: 50 / pending: 60 / typed: 70`` (only the layers that differ)."""
     text = text or (lambda v: str(apply.short(v)))
-    parts = [f'1_Input: {text(snap.vanilla[f])}' if f in snap.vanilla else '1_Input: ?']
+    parts = [f'Default: {text(snap.vanilla[f])}' if f in snap.vanilla else 'Default: ?']
     if f in snap.current and not (f in snap.vanilla and same(f, snap.current[f], snap.vanilla[f])):
         parts.append(f'game: {text(snap.current[f])}')
     if f in snap.current and not same(f, base(snap, f), snap.current[f]):

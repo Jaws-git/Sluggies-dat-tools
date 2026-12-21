@@ -1738,7 +1738,8 @@ are one group that shares the hook at `0x8036518C`, so only one can be on.
 `player_heap_32`, `_48`, `_64` and `_128` set the size, for example
 `lis r5,0xE` + `addi r5,r5,-0x3800` = 903,168.
 
-`player_heap_big_512`, `_1024`, `_2048` and `_4096` are for MEM2 at 128 MB.
+`player_heap_big_512`, `_1024`, `_2048`, `_3072` (added 2026-12-21, not tested
+in Dolphin yet) and `_4096` are for MEM2 at 128 MB.
 They also hook the root heap getter (`0x8039A85C`) and the heap table read
 (`0x803A58E8`, entry 3 only, `r28` = `0x8062F060`), and add 64 MB to both.
 The grown root heap ends at `0x9730086C`. Every stub first reads the MEM2

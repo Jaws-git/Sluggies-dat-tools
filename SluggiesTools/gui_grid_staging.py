@@ -447,11 +447,14 @@ class GridStagingMixin:
         self._end_action()
         self.pending.clear()
         self._pending_changed()
+        deploy = self._deploying()
 
         def done(code, _output):
             if code == 0:
                 self.app.log_line(f'[character grid] roster {os.path.basename(path)} injected; slots on both grids '
                                   'kept their customisations.', _OK)
+                if deploy:
+                    self._deploy(patched=True)
             else:
                 self.app.log_line('[character grid] the roster switch stopped at a failed step: see the log above; '
                                   'the re-read shows what landed.', _WARN)
