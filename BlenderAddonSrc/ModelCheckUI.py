@@ -5,6 +5,7 @@ one undo step, then reports what is left."""
 
 import json
 
+import bmesh
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
 
@@ -132,6 +133,45 @@ def _go_to_bones(context, arm, bones):
     _frame_selected(context)
 
 
+def _select_unweighted(context, obj, vertices):
+    """Edit Mode on every mesh the open check lists unweighted vertices for
+    (*obj* active), every vertex deselected, then those vertices selected."""
+    targets = {obj.name: vertices}
+    for row in context.window_manager.sluggies_check_rows:
+        if row.action_id == "select_unweighted" and row.object_name not in targets:
+            targets[row.object_name] = json.loads(row.action_args).get("vertices", [])
+    meshes = []
+    for name, indices in targets.items():
+        mesh_obj = bpy.data.objects.get(name)
+        if mesh_obj is None or mesh_obj.type != 'MESH':
+            continue
+        if mesh_obj is not obj:
+            _unhide_collections(context.view_layer.layer_collection, mesh_obj)
+            mesh_obj.hide_viewport = False
+            mesh_obj.hide_set(False)
+            mesh_obj.select_set(True)
+        meshes.append((mesh_obj, indices))
+    bpy.ops.object.mode_set(mode='EDIT')
+    context.tool_settings.mesh_select_mode = (True, False, False)
+    total = 0
+    for mesh_obj, indices in meshes:
+        bm = bmesh.from_edit_mesh(mesh_obj.data)
+        bm.verts.ensure_lookup_table()
+        for elements in (bm.faces, bm.edges, bm.verts):
+            for element in elements:
+                element.select_set(False)
+        for index in indices:
+            if index < len(bm.verts):   # the mesh may have changed since the check
+                bm.verts[index].hide_set(False)
+                bm.verts[index].select_set(True)
+                total += 1
+        bm.select_flush_mode()
+        bmesh.update_edit_mesh(mesh_obj.data, loop_triangles=False, destructive=False)
+    if not total:
+        raise ValueError("No unweighted vertices left to select; run Check Models again")
+    _frame_selected(context)
+
+
 _REBIND_ENUM = 'check.rebind_armature'
 
 
@@ -219,6 +259,8 @@ ACTIONS = {
                        lambda context, obj: _run_operator("sluggies.locate_sluggie")),
     "goto_bones": ("Go to bones", 'BONE_DATA',
                    lambda context, obj, bones: _go_to_bones(context, obj, bones)),
+    "select_unweighted": ("Select unweighted verts", 'VERTEXSEL',
+                          lambda context, obj, vertices: _select_unweighted(context, obj, vertices)),
     "reassign_bone": ("Reassign bone", 'BONE_DATA',
                       lambda context, obj: _run_operator("sluggies.reassign_bone")),
     "texture_slots": ("Manage texture slots", 'TEXTURE',
@@ -246,6 +288,8 @@ class SLUGGIES_OT_check_action(bpy.types.Operator):
         return {
             "locate_sluggie": "Select the armature and pick its .sluggie file",
             "goto_bones": "Select these bones in the armature's Edit Mode and frame them",
+            "select_unweighted": "Enter Edit Mode on every mesh with unweighted vertices, deselect "
+                                 "everything and select only the vertices with no weight on a bone",
             "reassign_bone": "Select the mesh and open Reassign to New Bone",
             "texture_slots": "Select the mesh and open Manage texture slots",
             "make_submesh": "Select the mesh and open Make Active Mesh into a Submesh",
@@ -400,17 +444,19 @@ class SLUGGIES_OT_check_models(bpy.types.Operator):
                     for row in wm.sluggies_check_rows if row.fix_id and row.fix]
         if not requests:
             return {'CANCELLED'}
-        fixed, failed, messages = ModelCheck.run_fixes(context, requests)
+        fixed, failed, messages, notes = ModelCheck.run_fixes(context, requests)
         _scopes, left = _fill_rows(context)
         summary = core.fix_summary(fixed, failed, len(left))
         self.report({'INFO'}, summary)
-        for message in messages:
+        for message in messages + notes:
             self.report({'WARNING'}, message)
 
         def draw_summary(menu, _context):
             menu.layout.label(text=summary)
             for message in messages:
                 menu.layout.label(text=message, icon='ERROR')
+            for note in notes:
+                menu.layout.label(text=note, icon='INFO')
         wm.popup_menu(draw_summary, title="Check Models", icon='INFO')
         return {'FINISHED'}
 

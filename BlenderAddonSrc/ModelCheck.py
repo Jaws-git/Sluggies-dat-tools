@@ -916,7 +916,8 @@ def check_body_weights(context, scope):
         if bare:
             yield Finding("unweighted", ERROR, obj.name, f"{core.plural(len(bare), 'vert')} unweighted",
                           f"{obj.name}: {len(bare)} vertex(es) have no weight on any bone of this "
-                          "model. Assign them to bone_<id> vertex groups.")
+                          "model. Assign them to bone_<id> vertex groups.",
+                          action_id="select_unweighted", action_args={"object": obj.name, "vertices": bare})
         over = core.overweighted_vertices(weights)
         if over and not scope.for_export:
             yield Finding("overweighted", WARNING, obj.name,
@@ -1693,7 +1694,8 @@ def fix_image_to_tex(context, image, tex_dir):
         img.filepath_raw = path
         img.file_format = 'PNG'
         img.save()
-        if img.packed_file is not None:
+        unpacked = img.packed_file is not None
+        if unpacked:
             # Drop the packed bytes without writing them (every other unpack
             # method writes them over the PNG) and read the PNG back.
             img.unpack(method='REMOVE')
@@ -1703,12 +1705,28 @@ def fix_image_to_tex(context, image, tex_dir):
         if os.path.isfile(path):
             os.remove(path)     # a free name: the file is this fix's own
         raise
+    return disable_autopack() if unpacked else None
+
+
+AUTOPACK_OFF_NOTE = ("Turned off File > External Data > Automatically Pack Resources: "
+                     "with it on, saving packs the textures back into the .blend.")
+
+
+def disable_autopack():
+    """Turn off Automatically Pack Resources, which packs every image back
+    into the .blend on save. Returns the note to show, or None when it was
+    already off."""
+    if not bpy.data.use_autopack:
+        return None
+    bpy.data.use_autopack = False
+    return AUTOPACK_OFF_NOTE
 
 
 def fix_unpack_image(context, image, tex_dir):
     img = _image(image)
     if img.packed_file is not None:
         TextureFolder.unpack_into(img, tex_dir)
+    return disable_autopack()
 
 
 def unpack_export_textures(model, filepath, objects):
@@ -1854,7 +1872,8 @@ FIX_ORDER = list(FIXES)
 
 def run_fixes(context, requests):
     """Run ``(fix_id, fix_args)`` pairs in FIX_ORDER; one call per distinct
-    pair. Returns (requests fixed, requests failed, failure messages)."""
+    pair. Returns (requests fixed, requests failed, failure messages, notes):
+    a fix may return a note (a side effect to tell), shown once."""
     _FIX_MODELS.clear()
     try:
         return _run_fixes(context, requests)
@@ -1870,7 +1889,7 @@ def _run_fixes(context, requests):
         try:
             fix_object_mode(context)
         except RuntimeError as exc:     # no fix can run safely then
-            return 0, len(requests), [f"object mode: {exc}"]
+            return 0, len(requests), [f"object mode: {exc}"], []
     calls = {}
     for fix_id, args in requests:
         if fix_id == "remove_slots":
@@ -1880,17 +1899,19 @@ def _run_fixes(context, requests):
         else:
             key = json.dumps(args, sort_keys=True)
         calls.setdefault((fix_id, key), []).append(args)
-    fixed, failed, messages = 0, 0, []
+    fixed, failed, messages, notes = 0, 0, [], []
     for (fix_id, _key), group in sorted(calls.items(), key=lambda item: FIX_ORDER.index(item[0][0])):
         arguments = group[0]
         if fix_id == "remove_slots":
             arguments = {"object": group[0]["object"],
                          "slots": sorted({slot for args in group for slot in args["slots"]})}
         try:
-            FIXES[fix_id](context, **arguments)
+            note = FIXES[fix_id](context, **arguments)
         except Exception as exc:  # each fix reports its own failure, the run goes on
             failed += len(group)
             messages.append(f"{fix_id.replace('_', ' ')}: {exc}")
         else:
             fixed += len(group)
-    return fixed, failed, messages
+            if isinstance(note, str) and note not in notes:
+                notes.append(note)
+    return fixed, failed, messages, notes

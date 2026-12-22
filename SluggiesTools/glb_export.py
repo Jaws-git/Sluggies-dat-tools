@@ -12,7 +12,10 @@ gltf_model.py, which we may reuse):
 - One node per bone ("bone_<id>", TRS from its SRT), children under their parent when
   the bone is relative to it.
 - Submesh 0 of a model with an SKN section is skinned (model-space positions). Every
-  other submesh is stored in its owner bone's space and becomes a child node of that bone.
+  other (rigid) submesh is stored in its owner bone's space: it goes into model space and
+  is skinned to that one bone at weight 1, so Blender gives it a single vertex group
+  instead of bone-parenting it. A rigid submesh without an owner bone stays an unskinned
+  scene node.
   Every model with bones gets a skin, even one no mesh uses: Blender only builds an
   armature from skin joints, so stadium and prop bones would otherwise import as empties.
 - One primitive per draw group; its material binds the texture of its lowest texture
@@ -203,6 +206,9 @@ def model_data_to_glb(data, name="model", tex_dir=None, textures=None, tex_uri_p
     for geom_ind, geom in enumerate(data.geometries):
         skinned = has_skin and geom_ind == 0
         weights = _vertex_weights(data.bones, geom_ind) if skinned else {}
+        owner = None if skinned else _owner_bone(data.bones, geom_ind)
+        rigid = owner if owner is not None and owner in node_of else None  # skinned to one bone
+        to_model = world[rigid] if rigid is not None else None
         position_normals = getattr(geom, "position_normals", None)
         prims = []
         for mesh in geom.meshes:
@@ -223,6 +229,8 @@ def model_data_to_glb(data, name="model", tex_dir=None, textures=None, tex_uri_p
             if not corners:
                 continue
             P = np.array([geom.positions[p][:3] for p, _, _, _ in corners], dtype=np.float32)
+            if to_model is not None:
+                P = (P.astype(np.float64) @ to_model[:3, :3].T + to_model[:3, 3]).astype(np.float32)
             attrs = {"POSITION": g.accessor(P, "VEC3", FLOAT, minmax=True)}
             if use_lighting:
                 N = []
@@ -235,9 +243,11 @@ def model_data_to_glb(data, name="model", tex_dir=None, textures=None, tex_uri_p
                         N = None
                         break
                 if N is not None:
-                    N = np.array(N, dtype=np.float32)
+                    N = np.array(N, dtype=np.float64)
+                    if to_model is not None:
+                        N = N @ np.linalg.inv(to_model[:3, :3])  # inverse-transpose, row vectors
                     N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
-                    attrs["NORMAL"] = g.accessor(N, "VEC3", FLOAT)
+                    attrs["NORMAL"] = g.accessor(N.astype(np.float32), "VEC3", FLOAT)
             for uv_set, layer in enumerate(layers):
                 coords = geom.tex_coords[layer]
                 T = np.array([coords[c[3][uv_set]][:2] if c[3][uv_set] is not None and c[3][uv_set] < len(coords)
@@ -263,6 +273,13 @@ def model_data_to_glb(data, name="model", tex_dir=None, textures=None, tex_uri_p
                 if W[:, 4:].any():
                     attrs["JOINTS_1"] = g.accessor(J[:, 4:], "VEC4", USHORT)
                     attrs["WEIGHTS_1"] = g.accessor(W[:, 4:], "VEC4", FLOAT)
+            elif rigid is not None:
+                J = np.zeros((len(corners), 4), dtype=np.uint16)
+                J[:, 0] = node_of[rigid]
+                W = np.zeros((len(corners), 4), dtype=np.float32)
+                W[:, 0] = 1.0
+                attrs["JOINTS_0"] = g.accessor(J, "VEC4", USHORT)
+                attrs["WEIGHTS_0"] = g.accessor(W, "VEC4", FLOAT)
             prim = {"attributes": attrs, "mode": 4,
                     "indices": g.accessor(np.array(index, dtype=np.uint32), "SCALAR", UINT, ELEMENT_ARRAY_BUFFER)}
             mat = material(mesh.texture_layers[layers[0]]) if layers else None
@@ -275,14 +292,9 @@ def model_data_to_glb(data, name="model", tex_dir=None, textures=None, tex_uri_p
         node = {"name": f"submesh{geom_ind}", "mesh": len(gl["meshes"]) - 1}
         gl["nodes"].append(node)
         ni = len(gl["nodes"]) - 1
-        owner = None if skinned else _owner_bone(data.bones, geom_ind)
-        if skinned:
+        if skinned or rigid is not None:
             node["skin"] = 0
-            scene_nodes.append(ni)
-        elif owner is not None:
-            gl["nodes"][node_of[owner]].setdefault("children", []).append(ni)
-        else:
-            scene_nodes.append(ni)
+        scene_nodes.append(ni)
 
     gl["scenes"] = [{"name": name, "nodes": scene_nodes}]
     gl["scene"] = 0

@@ -164,10 +164,22 @@ class GlbExportTests(unittest.TestCase):
         self.assertIn(self.node_by_name['bone_0'], scene)
         self.assertIn(self.node_by_name['bone_2'], scene)  # not relative: a root
         self.assertEqual(nodes[self.node_by_name['bone_0']].get('children'), [self.node_by_name['bone_1']])
-        self.assertIn(self.node_by_name['submesh1'], nodes[self.node_by_name['bone_2']]['children'])
-        self.assertIn(self.node_by_name['submesh0'], scene)
-        self.assertEqual(nodes[self.node_by_name['submesh0']]['skin'], 0)
-        self.assertNotIn('skin', nodes[self.node_by_name['submesh1']])
+        self.assertNotIn('children', nodes[self.node_by_name['bone_2']])  # no bone-parented meshes
+        for name in ('submesh0', 'submesh1'):
+            self.assertIn(self.node_by_name[name], scene)
+            self.assertEqual(nodes[self.node_by_name[name]]['skin'], 0)
+
+    def test_rigid_submesh_is_skinned_to_its_owner_bone(self):
+        # One vertex group (the owner bone, weight 1) instead of bone-parenting.
+        prim = self.gl['meshes'][1]['primitives'][0]
+        joints = self.accessor(prim['attributes']['JOINTS_0'])
+        weights = self.accessor(prim['attributes']['WEIGHTS_0'])
+        self.assertTrue((joints[:, 0] == self.node_by_name['bone_2']).all())
+        np.testing.assert_allclose(weights, [[1.0, 0.0, 0.0, 0.0]] * len(weights))
+        _, _, _, _, world = glb_export._bone_nodes(self.data.bones)
+        local = np.array([self.data.geometries[1].positions[p] for p in range(3)])
+        expected = local @ world[2][:3, :3].T + world[2][:3, 3]  # owner bone space -> model space
+        np.testing.assert_allclose(self.accessor(prim['attributes']['POSITION']), expected, atol=1e-6)
 
     def test_inverse_bind_matrices_undo_world(self):
         skin = self.gl['skins'][0]
@@ -220,11 +232,11 @@ class GlbExportTests(unittest.TestCase):
         data.model.SKN = None
         _, gl, _ = _read(glb_export.model_data_to_glb(data))
         self.assertEqual(len(gl['skins'][0]['joints']), len(data.bones))
-        for node in gl['nodes']:
-            self.assertNotIn('skin', node)
-        for mesh in gl['meshes']:
-            for prim in mesh['primitives']:
-                self.assertNotIn('JOINTS_0', prim['attributes'])
+        nodes = {n['name']: n for n in gl['nodes']}
+        self.assertNotIn('skin', nodes['submesh0'])  # no SKN: submesh 0 is not weighted
+        self.assertNotIn('JOINTS_0', gl['meshes'][0]['primitives'][0]['attributes'])
+        self.assertEqual(nodes['submesh1']['skin'], 0)  # rigid: still its owner bone's vertex group
+        self.assertIn('JOINTS_0', gl['meshes'][1]['primitives'][0]['attributes'])
 
     def test_partner_textures_are_referenced_in_the_partner_folder(self):
         lod_dir = os.path.join(self.tmp.name, '2_L_model')

@@ -13,6 +13,7 @@ import os
 import textwrap
 
 import bpy
+import bpy.utils.previews
 from bpy.props import BoolProperty, CollectionProperty, IntProperty, StringProperty
 
 from . import ModelCheckCore
@@ -40,6 +41,26 @@ def _lod_pair(context, arm_obj):
     low = _pick_partner_armature([o for o in others
                                   if TextureSlotsCore.is_lod_pair(path, SluggiePath.resolve(o))], path)
     return arm_obj, low
+
+
+_FEATURE = "Manage texture slots"
+
+
+def _missing_high_hint(context, arm_obj):
+    """Why :func:`_lod_pair` found no High model for *arm_obj*: its own
+    .sluggie is missing, its High partner is loaded but that model's .sluggie
+    is missing, or no High partner is loaded at all."""
+    path = SluggiePath.resolve(arm_obj)
+    if not path:
+        return SluggiePath.missing_message(arm_obj, _FEATURE)
+    # The partner is paired by the path it records, which still names its
+    # folder when the file itself is gone.
+    for other in _sluggies_armatures(context):
+        if other is not arm_obj and TextureSlotsCore.is_lod_pair(SluggiePath.stored(other), path):
+            return SluggiePath.missing_message(other, _FEATURE)
+    return ("No high-poly model of this character is loaded. Import its "
+            ".sluggie too: the low-poly model uses the high-poly model's "
+            "textures, so its slots are listed from there.")
 
 
 def _pick_partner_armature(matches, path):
@@ -85,7 +106,37 @@ def _image_file_name(node):
 # item's update callback sees only the item, not the operator.
 # 'loaded' names the images the preview created, so that the ones left
 # without users can be removed when the dialog closes.
-_preview = {'tex_dir': '', 'slots': {}, 'loaded': set()}
+_preview = {'tex_dir': '', 'slots': {}, 'loaded': set(), 'icons': {}}
+
+# Thumbnails of the slots' PNGs (bpy.utils.previews), made in invoke() and
+# cleared when the dialog closes, so an edited PNG shows anew next time.
+_thumbnails = None
+_THUMB_SCALE = 2.5   # thumbnail edge in UI units
+
+
+def _thumbnail_icon(path):
+    """The icon id of *path*'s thumbnail, loaded now so the dialog's first
+    draw shows it; 0 when it cannot be loaded."""
+    if _thumbnails is None or not os.path.isfile(path):
+        return 0
+    thumb = _thumbnails.get(path) or _thumbnails.load(path, path, 'IMAGE')
+    try:
+        thumb.icon_size[:]   # reading the size makes Blender load it right away
+        thumb.image_size[:]
+    except (AttributeError, RuntimeError):
+        pass
+    return thumb.icon_id
+
+
+def _builtin_icon(name):
+    return bpy.types.UILayout.bl_rna.functions["prop"].parameters["icon"].enum_items[name].value
+
+
+def _draw_thumbnail(layout, slot_index):
+    """A square thumbnail of the slot's PNG; a same-sized placeholder when
+    the slot has none (missing PNG, no such slot)."""
+    icon = _preview['icons'].get(slot_index) or _builtin_icon('IMAGE_DATA')
+    layout.template_icon(icon_value=icon, scale=_THUMB_SCALE)
 
 
 def _load_preview_image(path):
@@ -103,7 +154,9 @@ def _close_preview():
         image = bpy.data.images.get(name)
         if image is not None and image.users == 0:
             bpy.data.images.remove(image)
-    _preview.update(tex_dir='', slots={}, loaded=set())
+    _preview.update(tex_dir='', slots={}, loaded=set(), icons={})
+    if _thumbnails is not None:
+        _thumbnails.clear()
 
 
 def _material_image_node(material_name):
@@ -184,9 +237,7 @@ class SLUGGIES_OT_manage_texture_slots(bpy.types.Operator):
         self.high_name = high_arm.name if high_arm else ''
         self.low_name = low_arm.name if low_arm else ''
         if high_arm is None:
-            self.hint = ("No high-poly model of this character is loaded. Import its "
-                         ".sluggie too: the low-poly model uses the high-poly model's "
-                         "textures, so its slots are listed from there.")
+            self.hint = _missing_high_hint(context, _target_armature(context))
         else:   # without a Low model only the High model's slots are listed
             high_path = SluggiePath.resolve(high_arm)
             try:
@@ -199,11 +250,17 @@ class SLUGGIES_OT_manage_texture_slots(bpy.types.Operator):
             _preview['tex_dir'] = self.tex_dir
             _preview['slots'] = {index: file_name for index, file_name, _added in slots}
             _preview['loaded'] = set()
+            _preview['icons'] = {}
+            if _thumbnails is not None:
+                _thumbnails.clear()
             for slot in slots:
                 entry = self.slots.add()
                 entry.index, entry.file_name, entry.added = slot
                 # checked once here, not in draw(), which runs on every hover
-                entry.missing = not os.path.isfile(os.path.join(self.tex_dir, entry.file_name))
+                path = os.path.join(self.tex_dir, entry.file_name)
+                entry.missing = not os.path.isfile(path)
+                if not entry.missing:
+                    _preview['icons'][entry.index] = _thumbnail_icon(path)
             if not slots and not self.hint:
                 self.hint = f"{high_arm.name} has no texture slots."
             for mat, node in _low_materials(low_arm) if slots and low_arm is not None else []:
@@ -238,16 +295,15 @@ class SLUGGIES_OT_manage_texture_slots(bpy.types.Operator):
             return
 
         layout.label(text=f"High-poly texture slots ({self.high_name})")
-        box = layout.box()
-        split = box.split(factor=0.12)
-        left, right = split.column(align=True), split.column(align=True)
-        left.label(text="Slot")
-        right.label(text="Texture")
+        grid = layout.box().grid_flow(row_major=True, columns=2, even_columns=True)
         for slot in self.slots:
-            left.label(text=str(slot.index))
-            right.label(text=slot.file_name + ("  (added)" if slot.added else "")
-                        + ("  (PNG missing in tex/)" if slot.missing else ""),
-                        icon='ERROR' if slot.missing else 'NONE')
+            row = grid.row()
+            _draw_thumbnail(row, slot.index)
+            col = row.column(align=True)
+            col.label(text=f"Slot {slot.index}" + ("  (added)" if slot.added else ""))
+            col.label(text=slot.file_name)
+            if slot.missing:
+                col.label(text="PNG missing in tex/", icon='ERROR')
 
         layout.separator()
         if not self.low_name:
@@ -259,18 +315,17 @@ class SLUGGIES_OT_manage_texture_slots(bpy.types.Operator):
         box = layout.box()
         if not self.items:
             box.label(text="No low-poly material shows one of these textures", icon='INFO')
-        split = box.split(factor=0.5)
-        left, right = split.column(align=True), split.column(align=True)
-        if self.items:
-            left.label(text="Material")
-            right.label(text="Texture slot")
+        grid = box.grid_flow(row_major=True, columns=2, even_columns=True)
         for item in self.items:
-            left.label(text=item.material_name)
-            # the index field takes 20% of the column, the texture name the rest
-            row = right.split(factor=0.2, align=True)
-            row.prop(item, 'texture_index', text="")
+            row = grid.row()
+            _draw_thumbnail(row, item.texture_index)
+            col = row.column(align=True)
+            col.label(text=item.material_name, icon='MATERIAL')
+            # the slot index field takes a quarter of the line, the texture name the rest
+            line = col.split(factor=0.25, align=True)
+            line.prop(item, 'texture_index', text="")
             name = self._slot_name(item.texture_index)
-            row.label(text=name or "no such slot", icon='NONE' if name else 'ERROR')
+            line.label(text=name or "no such slot", icon='NONE' if name else 'ERROR')
         layout.label(text="Export the low-poly model to apply; patch the high-poly model first.",
                      icon='INFO')
 
@@ -316,10 +371,16 @@ _CLASSES = (SluggiesTextureSlot, SluggiesLowTextureItem, SLUGGIES_OT_manage_text
 
 
 def register():
+    global _thumbnails
+    _thumbnails = bpy.utils.previews.new()
     for cls in _CLASSES:
         bpy.utils.register_class(cls)
 
 
 def unregister():
+    global _thumbnails
     for cls in reversed(_CLASSES):
         bpy.utils.unregister_class(cls)
+    if _thumbnails is not None:
+        bpy.utils.previews.remove(_thumbnails)
+        _thumbnails = None

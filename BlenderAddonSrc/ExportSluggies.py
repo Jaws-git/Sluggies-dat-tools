@@ -442,6 +442,9 @@ class SLUGGIES_OT_export(bpy.types.Operator, ExportHelper):
             run.warnings.append(
                 f"Unpacked {len(unpacked)} packed texture(s) into tex/: {', '.join(unpacked)}. "
                 "Save the .blend to keep them unpacked.")
+            autopack_note = ModelCheck.disable_autopack()
+            if autopack_note:
+                run.warnings.append(autopack_note)
 
         # The Check Models error checks on the selected model, before anything
         # is encoded (ModelCheck is imported in the function: it imports this
